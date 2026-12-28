@@ -92,6 +92,7 @@ for required_text in (
     "ubuntu-6000.7.0f1-base-4.0.0",
     "ubuntu-6000.7.0f1-windows-mono-4.0.0",
     "GAME_CI_COVERAGE_ENABLED: 'false'",
+    "cliVersion: v0.1.86",
     "testMode: all",
     "softprops/action-gh-release@v2",
 ):
@@ -99,6 +100,10 @@ for required_text in (
 require(
     "coverageEnabled: false" not in workflow,
     "Do not use coverageEnabled:false with unity-test-runner v4.4.1; use GAME_CI_COVERAGE_ENABLED",
+)
+require(
+    not re.search(r"(?m)^\\s*GAME_CI_CLI_VERSION\\s*:", workflow),
+    "Do not set GAME_CI_CLI_VERSION in the environment; pin cliVersion in the step instead",
 )
 
 ignore_rules = read(".gitignore")

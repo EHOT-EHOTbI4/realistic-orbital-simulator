@@ -19,7 +19,8 @@ concurrency:
 
 env:
   UNITY_VERSION: 6000.7.0f1
-  GAME_CI_CLI_VERSION: v0.1.86
+  # Pin the CLI version in the test step, not in this environment: the CLI
+  # treats GAME_CI_* variables as its own options and rejects unknown ones.
 
 jobs:
   validate:
@@ -65,7 +66,7 @@ jobs:
           GAME_CI_COVERAGE_ENABLED: 'false'
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
-          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          cliVersion: v0.1.86
           # Unity 6.7 images are published as generation 4. Pin the image
           # explicitly instead of relying on the action's older default (-3).
           customImage: unityci/editor:ubuntu-6000.7.0f1-base-4.0.0
