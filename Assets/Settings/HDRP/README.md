@@ -17,8 +17,8 @@ fields tied to the exact editor build) and then committed:
 5. Commit the generated `*.asset` files in this folder - do not hand-edit
    them afterwards.
 
-Until that one-time setup is committed, CI still compiles and builds the
-player with the default pipeline (smoke build). After it, enable in the
-HDRP asset: Camera-Relative Rendering, Physically Based Sky, volumetric
-clouds, SSR/ray-traced reflections as appropriate, Physical Light Units,
+Until that one-time setup is committed, any CI player is only a smoke build,
+not a finished photorealistic HDRP scene. After setup, enable in the HDRP
+asset: Camera-Relative Rendering, Physically Based Sky, volumetric clouds,
+SSR/ray-traced reflections as appropriate, Physical Light Units, and
 ACES tonemapping + Bloom + Lens Flare in the default volume profile.

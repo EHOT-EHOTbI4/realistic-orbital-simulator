@@ -1,4 +1,4 @@
-name: Build
+name: Build and test
 
 on:
   push:
@@ -7,21 +7,43 @@ on:
     tags:
       - 'v*'
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-
 env:
   UNITY_VERSION: 6000.7.0f1
+  GAME_CI_CLI_VERSION: v0.1.86
 
 jobs:
-  tests:
-    name: EditMode & PlayMode tests
+  validate:
+    name: Static project validation
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Validate project files and secret hygiene
+        run: python3 tools/validate_project.py
+
+  tests:
+    name: ${{ matrix.testMode }} tests
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        testMode:
+          - EditMode
+          - PlayMode
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -32,38 +54,35 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-6000.7-tests-${{ runner.os }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-${{ env.UNITY_VERSION }}-${{ matrix.testMode }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-6000.7-tests-${{ runner.os }}-
-            Library-6000.7-
+            Library-${{ env.UNITY_VERSION }}-${{ matrix.testMode }}-
+            Library-${{ env.UNITY_VERSION }}-
 
-      - name: Run EditMode tests
-        uses: game-ci/unity-test-runner@v4
+      - name: Run ${{ matrix.testMode }} tests
+        uses: game-ci/unity-test-runner@v4.4.1
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
-          testMode: EditMode
-          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
+          # Unity 6.7 images are published as generation 4. Pin the image
+          # explicitly instead of relying on the action's older default (-3).
+          customImage: unityci/editor:ubuntu-6000.7.0f1-base-4.0.0
+          testMode: ${{ matrix.testMode }}
+          # Coverage instrumentation is not required for this smoke suite and
+          # some Unity 6.x versions fail while resolving its editor assembly.
+          coverageEnabled: false
+          githubToken: ${{ github.token }}
+          checkName: ${{ matrix.testMode }} Test Results
 
-      - name: Run PlayMode tests
-        uses: game-ci/unity-test-runner@v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: ${{ env.UNITY_VERSION }}
-          testMode: PlayMode
-          githubToken: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload test artefacts on failure
-        if: failure()
+      - name: Upload test artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.testMode }}
           path: artifacts
           if-no-files-found: ignore
           retention-days: 14
@@ -82,20 +101,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-6000.7-build-${{ runner.os }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-${{ env.UNITY_VERSION }}-StandaloneWindows64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-6000.7-build-${{ runner.os }}-
-            Library-6000.7-
+            Library-${{ env.UNITY_VERSION }}-StandaloneWindows64-
+            Library-${{ env.UNITY_VERSION }}-
 
       - name: Build Windows player
-        uses: game-ci/unity-builder@v4
+        uses: game-ci/unity-builder@v5.0.1
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: StandaloneWindows64
+          # This image contains the Windows Mono module required by the
+          # project's explicit Mono scripting backend.
+          customImage: unityci/editor:ubuntu-6000.7.0f1-windows-mono-4.0.0
+          projectPath: .
+          buildsPath: build
+          buildName: StandaloneWindows64
           buildMethod: OrbitalSimulator.Editor.BuildScript.BuildWindows64
 
       - name: Upload Windows build

@@ -12,8 +12,6 @@ namespace OrbitalSimulator.Editor
     /// CI entry point (see .github/workflows/build.yml).
     /// Invoked by game-ci/unity-builder as:
     ///   OrbitalSimulator.Editor.BuildScript.BuildWindows64
-    /// The build fails (throws) unless BuildPipeline reports success, so a
-    /// broken compile / shader error turns the GitHub Actions run red.
     /// </summary>
     public static class BuildScript
     {
@@ -24,6 +22,32 @@ namespace OrbitalSimulator.Editor
         [MenuItem("OrbitalSimulator/Build/Windows64 (CI)")]
         public static void BuildWindows64()
         {
+            try
+            {
+                BuildWindows64Internal();
+                // GameCI v6 also recognizes this marker. It is harmless with
+                // earlier builder versions and makes the success unambiguous.
+                Debug.Log("Build succeeded!");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError($"[BuildScript] Windows build failed: {exception}");
+                // A custom GameCI buildMethod must explicitly return a
+                // non-zero editor exit code when it fails. Throwing alone can
+                // otherwise allow Unity to exit with code zero.
+                EditorApplication.Exit(1);
+                throw;
+            }
+        }
+
+        private static void BuildWindows64Internal()
+        {
+            // The CI image is windows-mono; make the backend explicit rather
+            // than relying on a project-settings default.
+            PlayerSettings.SetScriptingBackend(
+                BuildTargetGroup.Standalone,
+                ScriptingImplementation.Mono2x);
+
             EnsureLaunchScene();
             EnsureSceneInBuildSettings();
 
@@ -39,14 +63,19 @@ namespace OrbitalSimulator.Editor
             };
 
             BuildReport report = BuildPipeline.BuildPlayer(options);
-            BuildSummary summary = report.summary;
+            if (report == null)
+                throw new InvalidOperationException("Unity returned no build report.");
 
+            BuildSummary summary = report.summary;
             if (summary.result != BuildResult.Succeeded)
             {
                 throw new Exception(
                     $"Windows build failed: result={summary.result}, errors={summary.totalErrors}, " +
                     $"warnings={summary.totalWarnings}, output={outputPath}");
             }
+
+            if (!File.Exists(outputPath))
+                throw new FileNotFoundException("The Windows player was not produced.", outputPath);
 
             Debug.Log($"[BuildScript] Windows build succeeded: {outputPath} " +
                       $"({summary.totalSize} bytes, {summary.totalErrors} errors).");

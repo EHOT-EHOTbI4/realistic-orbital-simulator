@@ -1,80 +1,107 @@
 # Realistic Orbital Simulator
 
 Фотореалистичный космический симулятор в духе жанра «собери ракету и выйди
-на орбиту» на **Unity 6.7 LTS (6000.7.0f1) + HDRP 17.7.0**, с настоящей
-Солнечной системой: Земля, Луна, Марс, Солнце. Используются только реальные
-астрономические названия и нейтральные инженерные обозначения деталей.
+на орбиту» на **Unity 6.7 LTS (6000.7.0f1) + HDRP 17.7.0**. В проекте используются
+только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
+инженерные обозначения деталей.
 
-> Статус: **Этап 1** - инициализация проекта, Git LFS и CI/CD.
-> Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md)
+> Статус: **Stage 1 foundation**. В репозитории уже есть каркас Unity/HDRP,
+> Git LFS, статическая проверка и CI/CD. Это ещё не готовый играбельный симулятор:
+> для полного HDRP-скена нужен один раз запустить HDRP Wizard в Editor, а для
+> облачных тестов и сборки — добавить `UNITY_LICENSE` в GitHub Secrets.
+> Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 
 ## Стек
 
-- Unity `6000.7.0f1`, HDRP `17.7.0` (Camera-Relative Rendering, Physically
-  Based Sky, Physical Light Units, ACES + Bloom + Lens Flare - после
-  одноразовой настройки HDRP-ассетов, см. ниже)
-- Двойная точность орбитальной математики (`DoubleVector3`) + Floating Origin
-- Git LFS для моделей/текстур/аудио, GitHub Actions + GameCI для сборки
-- Целевая платформа: `StandaloneWindows64`
+- Unity `6000.7.0f1`, HDRP `17.7.0`.
+- Input System и Timeline `6.7.0` — версии, поставляемые с Unity 6.7.
+- Целевая платформа CI: `StandaloneWindows64`; backend — Mono.
+- Double-precision орбитальная математика (`DoubleVector3`) и Floating Origin —
+  foundation для Stage 2, не полноценная орбитальная физика.
+- Git LFS для моделей, текстур и аудио.
+- GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
 
 ## Структура
 
 ```
 Assets/
   _Project/
-    Editor/       BuildScript (CI entry point)
+    Editor/       BuildScript (CI entry point, explicit failure exit code)
     Scenes/       LaunchScene
     Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController
     Tests/EditMode/
     Models/ Textures/ Materials/ Prefabs/ VFX/ Audio/ UI/
-  Settings/HDRP/  сгенерированные HDRP-ассеты (после первого открытия в редакторе)
+  Settings/HDRP/  место для editor-generated HDRP assets
 Packages/manifest.json
 ProjectSettings/
+tools/validate_project.py
 .github/workflows/build.yml
 Docs/ROADMAP.md
 ```
 
 ## Локальный запуск
 
-1. Установите Git LFS: `git lfs install`
-2. Откройте проект в Unity Hub (редактор **6000.7.0f1**).
-3. При первом открытии редактор дополнит `ProjectSettings/*.asset`,
-   сгенерирует `Packages/packages-lock.json` и `*.meta` - закоммитьте их.
-4. HDRP (один раз): `Window > Rendering > High Definition RP > HDRP Wizard`,
-   назначьте созданный ассет в `Project Settings > Graphics` и Quality,
-   закоммитьте ассеты из `Assets/Settings/HDRP/`. Детали:
-   `Assets/Settings/HDRP/README.md`.
+1. Установите Git LFS: `git lfs install`.
+2. Откройте проект в Unity Hub с редактором **6000.7.0f1**.
+3. Дождитесь резолва пакетов; редактор создаст `Packages/packages-lock.json`
+   и недостающие editor-generated файлы. Закоммитьте их после проверки.
+4. Для полного HDRP-скена один раз выполните
+   `Window > Rendering > High Definition RP > HDRP Wizard` и назначьте
+   generated asset в `Project Settings > Graphics` и `Quality`.
+   Подробности: `Assets/Settings/HDRP/README.md`.
+
+### Статическая проверка без Unity
+
+```bash
+python3 tools/validate_project.py
+```
+
+Она проверяет skeleton, версии пакетов, build scene, CI pins, Git LFS и
+случайно попавшие в текстовые файлы credential patterns. Это не заменяет
+компиляцию и тесты в Unity Editor.
 
 ## CI/CD (GitHub Actions)
 
 `.github/workflows/build.yml`:
 
-- `push` в `main` и `pull_request`: кэш `Library`, EditMode- и PlayMode-тесты
-  (`game-ci/unity-test-runner@v4`), сборка `StandaloneWindows64`
-  (`game-ci/unity-builder@v4`, метод `OrbitalSimulator.Editor.BuildScript.BuildWindows64`)
-- тег `v*`: тот же билд упаковывается в ZIP и публикуется в GitHub Releases
-  (`softprops/action-gh-release@v2`)
+- `push` в `main`, `pull_request` и ручной `workflow_dispatch`;
+- отдельный статический job без Unity;
+- матрица EditMode/PlayMode через `game-ci/unity-test-runner@v4.4.1`;
+- pinned GameCI CLI `v0.1.86` и явные образы generation 4 для Unity 6.7;
+- `StandaloneWindows64` через `game-ci/unity-builder@v5.0.1`;
+- кэш `Library` с отдельными ключами для test mode и target platform;
+- тег `v*`: ZIP Windows-билда и публикация в GitHub Releases через
+  `softprops/action-gh-release@v2`.
+
+`BuildScript.BuildWindows64` явно выбирает Mono backend, проверяет результат
+`BuildPipeline.BuildPlayer` и вызывает `EditorApplication.Exit(1)` при ошибке,
+чтобы custom build method не мог ошибочно вернуть успех.
 
 ### Обязательные секреты репозитория
 
-Без них GameCI не сможет активировать Unity, и сборка упадёт на лицензии
-(это ограничение Unity/GameCI, а не кода):
+Без них GameCI не сможет активировать Unity:
 
 `Settings > Secrets and variables > Actions`:
 
-- `UNITY_LICENSE` - содержимое файла `Unity_lic.ulf` после ручной активации
-  в Unity Hub на любой машине
-- `UNITY_EMAIL` - e-mail аккаунта Unity
-- `UNITY_PASSWORD` - пароль аккаунта Unity (рекомендуется без спецсимволов)
+- `UNITY_LICENSE` — содержимое файла `Unity_lic.ulf` после ручной активации
+  в Unity Hub;
+- `UNITY_EMAIL` — e-mail аккаунта Unity;
+- `UNITY_PASSWORD` — пароль аккаунта Unity.
+
+На момент аудита в репозитории были найдены только `UNITY_EMAIL` и
+`UNITY_PASSWORD`; `UNITY_LICENSE` отсутствует. Значения secrets не читались
+и не выводились. Для professional license вместо `UNITY_LICENSE` нужен
+`UNITY_SERIAL` в соответствии с документацией GameCI.
 
 ### Секреты и токены
 
-Токены в репозиторий не коммитим никогда: `.gitignore` исключает `.env*`,
-`*.ulf`, `*.key`, `*.pem` и т.д. GitHub-токен для пушей используется только
-локально в credential helper окружения, в файлы проекта он не пишется.
+GitHub-токен для пушей используется только локально в изолированной среде;
+в файлы проекта он не записывается. `.gitignore` исключает `.env*`, `*.ulf`,
+`*.key`, `*.pem` и другие credential files. Статический job также сканирует текстовые файлы
+на известные шаблоны токенов.
 
 ## Git LFS
 
-`.gitattributes` уже настроен: `*.fbx`, `*.glb`, `*.blend`, текстуры
-(`*.png/*.jpg/*.exr/*.hdr/*.psd/...`), аудио и архивы хранятся в LFS.
+`.gitattributes` настроен для `.fbx`, `.glb`, `.blend`, текстур
+(`*.png`, `*.jpg`, `*.exr`, `*.hdr` и др.), аудио и архивов.
 После `git lfs install` новые тяжёлые файлы подхватятся автоматически.

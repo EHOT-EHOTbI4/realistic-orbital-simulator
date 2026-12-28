@@ -3,39 +3,50 @@
 Original naming only: real astronomical bodies (Earth, Moon, Mars, Sun)
 and neutral engineering part names. No third-party trademarks.
 
-## Stage 1 - Initialization, LFS, CI/CD (this commit)
-- [x] Unity 6000.7.0f1 project skeleton (ProjectVersion, manifest with HDRP 17.7.0)
-- [x] Folder layout under `Assets/_Project`
-- [x] `.gitignore` (Unity + secrets) and `.gitattributes` (Git LFS for models/textures/audio)
-- [x] `.github/workflows/build.yml`: cache `Library`, EditMode+PlayMode tests,
-      StandaloneWindows64 build via game-ci/unity-builder@v4, ZIP + GitHub Release on `v*` tags
-- [x] `BuildScript.BuildWindows64` CI entry point + launch-scene bootstrap
-- [ ] One-time, in Editor 6000.7.0f1: run HDRP Wizard, commit generated
-      `Assets/Settings/HDRP/*.asset` + regenerated `ProjectSettings/*.asset`,
-      `Packages/packages-lock.json` and editor-generated `*.meta` files
-- [ ] Add GitHub secrets: `UNITY_LICENSE`, `UNITY_EMAIL`, `UNITY_PASSWORD`
-      (see README) - CI builds go green only after this
+## Stage 1 — Initialization, LFS and CI/CD
 
-## Stage 2 - Physics & orbital mechanics
-- [ ] Double-precision state (DoubleVector3 - landed as foundation)
-- [ ] Floating origin system (origin bookkeeping landed; full body/physics integration next)
-- [ ] N-body gravity for Earth/Moon/Mars/Sun, atmospheric drag model
-- [ ] Orbit propagation with substepping at high warp (TimeController ladder landed)
-- [ ] Camera-Relative Rendering verification under HDRP
+- [x] Unity `6000.7.0f1` project skeleton and HDRP `17.7.0` manifest.
+- [x] Unity 6.7 Input System/Timeline `6.7.0` package pins.
+- [x] Folder layout under `Assets/_Project` and stable GUIDs for missing `.meta` files.
+- [x] `.gitignore` (Unity, build outputs and secrets) and `.gitattributes` (Git LFS).
+- [x] CI workflow with Library cache, independent EditMode/PlayMode jobs,
+      StandaloneWindows64 build, ZIP and GitHub Release on `v*` tags.
+- [x] GameCI CLI `v0.1.86`, test runner `v4.4.1`, builder `v5.0.1`;
+      explicit Unity 6.7 generation-4 container images.
+- [x] `BuildScript.BuildWindows64`: Mono backend, build-result validation,
+      artifact existence check and explicit non-zero failure exit.
+- [x] Dependency-free static validation: `python3 tools/validate_project.py`.
+- [ ] One-time Editor setup: run HDRP Wizard, assign the generated pipeline,
+      and commit generated HDRP assets, `Packages/packages-lock.json` and
+      any editor-regenerated settings/meta files.
+- [ ] Add `UNITY_LICENSE` GitHub secret (or `UNITY_SERIAL` for a professional
+      license). `UNITY_EMAIL` and `UNITY_PASSWORD` names were present at audit.
+- [ ] Run a licensed CI workflow and verify both test modes and the Windows
+      player artifact before calling Stage 1 complete.
 
-## Stage 3 - Models & PBR textures
+## Stage 2 — Physics and orbital mechanics
+
+- [x] Double-precision vector and floating-origin foundation.
+- [x] Time-warp ladder foundation.
+- [ ] Full vessel state, N-body gravity, atmospheric drag and substepped integration.
+- [ ] Orbit propagation at high warp and camera-relative rendering verification.
+
+## Stage 3 — Models and PBR textures
+
 - [ ] Starter part set: command module, tanks, engine (HDRP VFX plume),
-      decouplers, parachutes, landing legs - neutral names, LODs, clean UVs
-- [ ] Full PBR sets per material: Albedo, Normal, MaskMap (HDRP Lit), Emissive
-- [ ] Earth/Moon height+albedo, seamless star skybox, layered clouds
-      (all heavy binaries via Git LFS)
+      decouplers, parachutes and landing legs with neutral names, LODs and clean UVs.
+- [ ] Full PBR sets per material: Albedo, Normal, HDRP Mask Map and Emissive.
+- [ ] Earth/Moon height and albedo maps, seamless star skybox and layered clouds
+      (heavy binaries through Git LFS).
 
-## Stage 4 - VAB + flight UI
-- [ ] Assembly editor with node snapping, staging
-- [ ] Per-stage TWR and delta-v (rocket equation), mass budget
-- [ ] Flight HUD: navball, orbit map (apoapsis/periapsis), manoeuvre nodes
+## Stage 4 — VAB and flight UI
 
-## Stage 5 - Polish & release build
-- [ ] HDRP frame optimization, shader-variant stripping review
-- [ ] Scripted smoke flight: launch -> LEO -> re-entry
-- [ ] Tagged release build via GitHub Actions (`v*`)
+- [ ] Assembly editor with node snapping and staging.
+- [ ] Per-stage TWR and delta-v (rocket equation), mass budget.
+- [ ] Flight HUD: navball, orbit map (apoapsis/periapsis), manoeuvre nodes.
+
+## Stage 5 — Polish and release build
+
+- [ ] HDRP frame optimization and shader-variant stripping review.
+- [ ] Scripted smoke flight: launch, low Earth orbit and re-entry.
+- [ ] Tagged release build through GitHub Actions (`v*`).
