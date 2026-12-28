@@ -20,18 +20,21 @@ and neutral engineering part names. No third-party trademarks.
 - [ ] One-time Editor setup: run HDRP Wizard, assign the generated pipeline,
       and commit generated HDRP assets, `Packages/packages-lock.json` and
       any editor-regenerated settings/meta files.
-- [ ] Verify the available Unity license method. `UNITY_EMAIL` and
-      `UNITY_PASSWORD` names were present at audit; add `UNITY_SERIAL` or a
-      suitable license file if the account requires professional activation.
-- [ ] Run a licensed CI workflow and verify both test modes and the Windows
-      player artifact before calling Stage 1 complete.
+- [x] Verify the available Unity account activation method in CI run
+      `52324684132` using `UNITY_EMAIL` and `UNITY_PASSWORD`. `UNITY_SERIAL` or
+      a suitable license file remains optional for other license types.
+- [x] Verify licensed CI: EditMode `13/13`, PlayMode `2/2`, and the
+      StandaloneWindows64 player artifact. Full Stage 1 still requires the
+      one-time Editor HDRP setup above.
 
 ## Stage 2 — Physics and orbital mechanics
 
 - [x] Double-precision vector and floating-origin foundation.
 - [x] Time-warp ladder foundation.
-- [ ] Full vessel state, N-body gravity, atmospheric drag and substepped integration.
-- [ ] Orbit propagation at high warp and camera-relative rendering verification.
+- [x] Double-precision two-body propagation, Keplerian elements, atmospheric
+      drag/RK4 and N-body integrator foundations (CI run `52324684132`).
+- [ ] Full vessel state and scene integration, high-warp substepping and
+      camera-relative rendering verification.
 
 ## Stage 3 — Models and PBR textures
 

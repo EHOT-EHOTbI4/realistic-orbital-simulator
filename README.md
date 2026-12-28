@@ -5,11 +5,11 @@
 только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
 инженерные обозначения деталей.
 
-> Статус: **Stage 1 foundation**. В репозитории уже есть каркас Unity/HDRP,
-> Git LFS, статическая проверка и CI/CD. Это ещё не готовый играбельный симулятор:
-> для полного HDRP-скена нужен один раз запустить HDRP Wizard в Editor, а для
-> облачных тестов и сборки — подтвердить подходящие Unity credentials
-> (personal account или serial/license) в GitHub Secrets.
+> Статус: **Stage 1 CI skeleton + Stage 2 physics foundations**. Run
+> `52324684132` прошёл static validation, EditMode (`13/13`), PlayMode (`2/2`)
+> и StandaloneWindows64 build. Это ещё не готовый играбельный симулятор:
+> для полного HDRP-скена нужен один раз запустить HDRP Wizard в Editor;
+> full vessel/scene integration, assets и gameplay остаются pending.
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 
 ## Стек
@@ -17,8 +17,9 @@
 - Unity `6000.7.0f1`, HDRP `17.7.0`.
 - Input System и Timeline `6.7.0` — версии, поставляемые с Unity 6.7.
 - Целевая платформа CI: `StandaloneWindows64`; backend — Mono.
-- Double-precision орбитальная математика (`DoubleVector3`) и Floating Origin —
-  foundation для Stage 2, не полноценная орбитальная физика.
+- Double-precision орбитальная математика (`DoubleVector3`), Floating Origin,
+  two-body propagation, Keplerian elements, drag/RK4 и N-body foundations;
+  scene/high-warp integration ещё pending.
 - Git LFS для моделей, текстур и аудио.
 - GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
 
@@ -29,8 +30,10 @@ Assets/
   _Project/
     Editor/       BuildScript (CI entry point, explicit failure exit code)
     Scenes/       LaunchScene
-    Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController
-    Tests/EditMode/
+    Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController,
+                  TwoBodyPropagator, OrbitalElements, AtmosphericDrag, NBodyIntegrator
+    Tests/EditMode/ Orbital mechanics + smoke tests
+    Tests/PlayMode/ Floating-origin and runner smoke tests
     Models/ Textures/ Materials/ Prefabs/ VFX/ Audio/ UI/
   Settings/HDRP/  место для editor-generated HDRP assets
 Packages/manifest.json
@@ -96,8 +99,8 @@ machine-bound license могут потребоваться `UNITY_SERIAL` ли�
 
 На момент аудита в репозитории были найдены только `UNITY_EMAIL` и
 `UNITY_PASSWORD`; `UNITY_LICENSE` и `UNITY_SERIAL` отсутствуют. Значения secrets
-не читались и не выводились. Test job уже подтвердил успешную personal account
-activation в Unity 6.7.
+не читались и не выводились. Run `52324684132` подтвердил успешную personal account
+activation в Unity 6.7 для tests и Windows player build; это не заменяет HDRP Editor setup.
 
 ### Секреты и токены
 
