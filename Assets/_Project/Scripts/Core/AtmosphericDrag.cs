@@ -45,7 +45,7 @@ namespace OrbitalSimulator.Core
             OrbitalState state,
             double centralMassParameter,
             DoubleVector3 centralBodyPosition,
-            double centralBodyVelocity,
+            DoubleVector3 centralBodyVelocity,
             double planetRadius,
             double referenceDensity,
             double scaleHeight,
