@@ -17,13 +17,14 @@ and neutral engineering part names. No third-party trademarks.
 - [x] `BuildScript.BuildWindows64`: Mono backend, build-result validation,
       artifact existence check and explicit non-zero failure exit.
 - [x] Dependency-free static validation: `python3 tools/validate_project.py`.
+- [x] Explicit valid Input System backend (`activeInputHandler: 1`) and CI log check.
 - [ ] One-time Editor setup: run HDRP Wizard, assign the generated pipeline,
       and commit generated HDRP assets, `Packages/packages-lock.json` and
       any editor-regenerated settings/meta files.
 - [x] Verify the available Unity account activation method in CI run
-      `52324684132` using `UNITY_EMAIL` and `UNITY_PASSWORD`. `UNITY_SERIAL` or
+      `52330830064` using `UNITY_EMAIL` and `UNITY_PASSWORD`. `UNITY_SERIAL` or
       a suitable license file remains optional for other license types.
-- [x] Verify licensed CI: EditMode `13/13`, PlayMode `2/2`, and the
+- [x] Verify licensed CI: EditMode `17/17`, PlayMode `3/3`, and the
       StandaloneWindows64 player artifact. Full Stage 1 still requires the
       one-time Editor HDRP setup above.
 
@@ -32,8 +33,10 @@ and neutral engineering part names. No third-party trademarks.
 - [x] Double-precision vector and floating-origin foundation.
 - [x] Time-warp ladder foundation.
 - [x] Double-precision two-body propagation, Keplerian elements, atmospheric
-      drag/RK4 and N-body integrator foundations (CI run `52324684132`).
-- [ ] Full vessel state and scene integration, high-warp substepping and
+      drag/RK4 and N-body integrator foundations.
+- [x] Deterministic `OrbitalFlightModel` and LaunchScene `OrbitalGame` smoke
+      bootstrap with floating-origin vessel/camera sync (CI run `52330830064`).
+- [ ] Full vessel state, player controls, high-warp substep budgeting and
       camera-relative rendering verification.
 
 ## Stage 3 — Models and PBR textures

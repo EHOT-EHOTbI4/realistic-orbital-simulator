@@ -5,11 +5,12 @@
 только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
 инженерные обозначения деталей.
 
-> Статус: **Stage 1 CI skeleton + Stage 2 physics foundations**. Run
-> `52324684132` прошёл static validation, EditMode (`13/13`), PlayMode (`2/2`)
-> и StandaloneWindows64 build. Это ещё не готовый играбельный симулятор:
-> для полного HDRP-скена нужен один раз запустить HDRP Wizard в Editor;
-> full vessel/scene integration, assets и gameplay остаются pending.
+> Статус: **Stage 1 CI skeleton + Stage 2 orbital smoke foundation**. Run
+> `52330830064` прошёл static validation, EditMode (`17/17`), PlayMode (`3/3`)
+> и StandaloneWindows64 build. LaunchScene bootstrap создаёт orbital vessel и
+> follow camera. Это ещё не готовый играбельный симулятор: для полного HDRP-скена
+> нужен один раз запустить HDRP Wizard в Editor; full controls, assets и gameplay
+> остаются pending.
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 
 ## Стек
@@ -19,7 +20,9 @@
 - Целевая платформа CI: `StandaloneWindows64`; backend — Mono.
 - Double-precision орбитальная математика (`DoubleVector3`), Floating Origin,
   two-body propagation, Keplerian elements, drag/RK4 и N-body foundations;
-  scene/high-warp integration ещё pending.
+  `OrbitalFlightModel` + `OrbitalGame` дают LaunchScene orbital smoke loop;
+  full controls/high-warp integration ещё pending.
+- Input System backend явно включён через `activeInputHandler: 1`.
 - Git LFS для моделей, текстур и аудио.
 - GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
 
@@ -31,9 +34,10 @@ Assets/
     Editor/       BuildScript (CI entry point, explicit failure exit code)
     Scenes/       LaunchScene
     Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController,
-                  TwoBodyPropagator, OrbitalElements, AtmosphericDrag, NBodyIntegrator
-    Tests/EditMode/ Orbital mechanics + smoke tests
-    Tests/PlayMode/ Floating-origin and runner smoke tests
+                  TwoBodyPropagator, OrbitalElements, AtmosphericDrag, NBodyIntegrator,
+                  OrbitalFlightModel, OrbitalGame, GameBootstrap
+    Tests/EditMode/ Orbital mechanics, flight model + smoke tests
+    Tests/PlayMode/ Floating-origin, runner + OrbitalGame smoke tests
     Models/ Textures/ Materials/ Prefabs/ VFX/ Audio/ UI/
   Settings/HDRP/  место для editor-generated HDRP assets
 Packages/manifest.json
@@ -99,7 +103,7 @@ machine-bound license могут потребоваться `UNITY_SERIAL` ли�
 
 На момент аудита в репозитории были найдены только `UNITY_EMAIL` и
 `UNITY_PASSWORD`; `UNITY_LICENSE` и `UNITY_SERIAL` отсутствуют. Значения secrets
-не читались и не выводились. Run `52324684132` подтвердил успешную personal account
+не читались и не выводились. Run `52330830064` подтвердил успешную personal account
 activation в Unity 6.7 для tests и Windows player build; это не заменяет HDRP Editor setup.
 
 ### Секреты и токены
