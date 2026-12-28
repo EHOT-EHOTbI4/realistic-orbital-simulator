@@ -9,8 +9,9 @@ and neutral engineering part names. No third-party trademarks.
 - [x] Unity 6.7 Input System/Timeline `6.7.0` package pins.
 - [x] Folder layout under `Assets/_Project` and stable GUIDs for missing `.meta` files.
 - [x] `.gitignore` (Unity, build outputs and secrets) and `.gitattributes` (Git LFS).
-- [x] CI workflow with Library cache, independent EditMode/PlayMode jobs,
-      StandaloneWindows64 build, ZIP and GitHub Release on `v*` tags.
+- [x] CI workflow with Library cache, one EditMode+PlayMode invocation
+      (`testMode: all`), StandaloneWindows64 build, ZIP and GitHub Release on
+      `v*` tags.
 - [x] GameCI CLI `v0.1.86`, test runner `v4.4.1`, builder `v5.0.1`;
       explicit Unity 6.7 generation-4 container images.
 - [x] `BuildScript.BuildWindows64`: Mono backend, build-result validation,
@@ -19,8 +20,9 @@ and neutral engineering part names. No third-party trademarks.
 - [ ] One-time Editor setup: run HDRP Wizard, assign the generated pipeline,
       and commit generated HDRP assets, `Packages/packages-lock.json` and
       any editor-regenerated settings/meta files.
-- [ ] Add `UNITY_LICENSE` GitHub secret (or `UNITY_SERIAL` for a professional
-      license). `UNITY_EMAIL` and `UNITY_PASSWORD` names were present at audit.
+- [ ] Verify the available Unity license method. `UNITY_EMAIL` and
+      `UNITY_PASSWORD` names were present at audit; add `UNITY_SERIAL` or a
+      suitable license file if the account requires professional activation.
 - [ ] Run a licensed CI workflow and verify both test modes and the Windows
       player artifact before calling Stage 1 complete.
 

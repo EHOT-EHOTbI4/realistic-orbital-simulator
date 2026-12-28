@@ -91,10 +91,15 @@ for required_text in (
     "game-ci/unity-builder@v5.0.1",
     "ubuntu-6000.7.0f1-base-4.0.0",
     "ubuntu-6000.7.0f1-windows-mono-4.0.0",
-    "coverageEnabled: false",
+    "GAME_CI_COVERAGE_ENABLED: 'false'",
+    "testMode: all",
     "softprops/action-gh-release@v2",
 ):
     require(required_text in workflow, f"workflow is missing: {required_text}")
+require(
+    "coverageEnabled: false" not in workflow,
+    "Do not use coverageEnabled:false with unity-test-runner v4.4.1; use GAME_CI_COVERAGE_ENABLED",
+)
 
 ignore_rules = read(".gitignore")
 for rule in (".env", ".env.*", "*.ulf", "*.pem", "Library/", "build/"):

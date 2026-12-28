@@ -8,7 +8,8 @@
 > Статус: **Stage 1 foundation**. В репозитории уже есть каркас Unity/HDRP,
 > Git LFS, статическая проверка и CI/CD. Это ещё не готовый играбельный симулятор:
 > для полного HDRP-скена нужен один раз запустить HDRP Wizard в Editor, а для
-> облачных тестов и сборки — добавить `UNITY_LICENSE` в GitHub Secrets.
+> облачных тестов и сборки — подтвердить подходящие Unity credentials
+> (personal account или serial/license) в GitHub Secrets.
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 
 ## Стек
@@ -66,10 +67,13 @@ python3 tools/validate_project.py
 
 - `push` в `main`, `pull_request` и ручной `workflow_dispatch`;
 - отдельный статический job без Unity;
-- матрица EditMode/PlayMode через `game-ci/unity-test-runner@v4.4.1`;
+- один запуск EditMode + PlayMode (`testMode: all`) через
+  `game-ci/unity-test-runner@v4.4.1`, без конкуренции за personal-license seat;
 - pinned GameCI CLI `v0.1.86` и явные образы generation 4 для Unity 6.7;
+- coverage отключён через `GAME_CI_COVERAGE_ENABLED: 'false'` (не через
+  проблемный input `coverageEnabled: false`);
 - `StandaloneWindows64` через `game-ci/unity-builder@v5.0.1`;
-- кэш `Library` с отдельными ключами для test mode и target platform;
+- кэш `Library` с отдельными ключами для tests и target platform;
 - тег `v*`: ZIP Windows-билда и публикация в GitHub Releases через
   `softprops/action-gh-release@v2`.
 
@@ -89,9 +93,10 @@ python3 tools/validate_project.py
 - `UNITY_PASSWORD` — пароль аккаунта Unity.
 
 На момент аудита в репозитории были найдены только `UNITY_EMAIL` и
-`UNITY_PASSWORD`; `UNITY_LICENSE` отсутствует. Значения secrets не читались
-и не выводились. Для professional license вместо `UNITY_LICENSE` нужен
-`UNITY_SERIAL` в соответствии с документацией GameCI.
+`UNITY_PASSWORD`; `UNITY_LICENSE` и `UNITY_SERIAL` отсутствуют. Значения secrets
+не читались и не выводились. Текущий GameCI CLI может использовать account
+activation для personal license; для professional/Plus нужен `UNITY_SERIAL`
+(либо подходящий license file) в соответствии с документацией GameCI.
 
 ### Секреты и токены
 

@@ -35,15 +35,9 @@ jobs:
         run: python3 tools/validate_project.py
 
   tests:
-    name: ${{ matrix.testMode }} tests
+    name: EditMode & PlayMode tests
     needs: validate
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        testMode:
-          - EditMode
-          - PlayMode
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -54,35 +48,38 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-${{ env.UNITY_VERSION }}-${{ matrix.testMode }}-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-${{ env.UNITY_VERSION }}-tests-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: |
-            Library-${{ env.UNITY_VERSION }}-${{ matrix.testMode }}-
+            Library-${{ env.UNITY_VERSION }}-tests-
             Library-${{ env.UNITY_VERSION }}-
 
-      - name: Run ${{ matrix.testMode }} tests
+      - name: Run EditMode and PlayMode tests
         uses: game-ci/unity-test-runner@v4.4.1
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          # unity-test-runner@v4.4.1 turns coverageEnabled:false into the
+          # unsupported --no-coverageEnabled CLI flag (issue #347). The CLI
+          # reads this environment option directly instead.
+          GAME_CI_COVERAGE_ENABLED: 'false'
         with:
           unityVersion: ${{ env.UNITY_VERSION }}
           cliVersion: ${{ env.GAME_CI_CLI_VERSION }}
           # Unity 6.7 images are published as generation 4. Pin the image
           # explicitly instead of relying on the action's older default (-3).
           customImage: unityci/editor:ubuntu-6000.7.0f1-base-4.0.0
-          testMode: ${{ matrix.testMode }}
-          # Coverage instrumentation is not required for this smoke suite and
-          # some Unity 6.x versions fail while resolving its editor assembly.
-          coverageEnabled: false
+          # One invocation avoids two simultaneous Personal-license seat
+          # activations while still running both test modes.
+          testMode: all
           githubToken: ${{ github.token }}
-          checkName: ${{ matrix.testMode }} Test Results
+          checkName: Unity Test Results
 
       - name: Upload test artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-${{ matrix.testMode }}
+          name: test-results
           path: artifacts
           if-no-files-found: ignore
           retention-days: 14
