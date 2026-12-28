@@ -47,6 +47,14 @@ try:
         dependencies.get("com.unity.timeline") == "6.7.0",
         "Timeline must use the Unity 6.7 package version",
     )
+    for obsolete_module in (
+        "com.unity.modules.physx",
+        "com.unity.modules.vr",
+    ):
+        require(
+            obsolete_module not in dependencies,
+            f"{obsolete_module} is not available in Unity 6.7 and must be removed",
+        )
 except (json.JSONDecodeError, KeyError, TypeError) as exc:
     errors.append(f"invalid Packages/manifest.json: {exc}")
 
