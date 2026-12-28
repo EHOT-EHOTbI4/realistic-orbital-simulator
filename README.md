@@ -72,7 +72,7 @@ python3 tools/validate_project.py
 - pinned GameCI CLI `v0.1.86` и явные образы generation 4 для Unity 6.7;
 - coverage отключён через `GAME_CI_COVERAGE_ENABLED: 'false'` (не через
   проблемный input `coverageEnabled: false`);
-- `StandaloneWindows64` через `game-ci/unity-builder@v5.0.1`;
+- `StandaloneWindows64` через `game-ci/unity-builder@v6.0.1`;
 - кэш `Library` с отдельными ключами для tests и target platform;
 - тег `v*`: ZIP Windows-билда и публикация в GitHub Releases через
   `softprops/action-gh-release@v2`.
