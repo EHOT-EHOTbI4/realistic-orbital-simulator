@@ -105,13 +105,18 @@ jobs:
             Library-${{ env.UNITY_VERSION }}-
 
       - name: Build Windows player
-        uses: game-ci/unity-builder@v5.0.1
+        uses: game-ci/unity-builder@v6.0.1
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
         with:
           targetPlatform: StandaloneWindows64
+          # Use the same CLI as the test job so personal account activation
+          # works without a machine-bound UNITY_LICENSE file.
+          cliVersion: v0.1.86
+          githubToken: ${{ github.token }}
           # This image contains the Windows Mono module required by the
           # project's explicit Mono scripting backend.
           customImage: unityci/editor:ubuntu-6000.7.0f1-windows-mono-4.0.0

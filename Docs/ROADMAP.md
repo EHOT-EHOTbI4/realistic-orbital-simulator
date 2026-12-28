@@ -12,7 +12,7 @@ and neutral engineering part names. No third-party trademarks.
 - [x] CI workflow with Library cache, one EditMode+PlayMode invocation
       (`testMode: all`), StandaloneWindows64 build, ZIP and GitHub Release on
       `v*` tags.
-- [x] GameCI CLI `v0.1.86`, test runner `v4.4.1`, builder `v5.0.1`;
+- [x] GameCI CLI `v0.1.86`, test runner `v4.4.1`, builder `v6.0.1`;
       explicit Unity 6.7 generation-4 container images.
 - [x] `BuildScript.BuildWindows64`: Mono backend, build-result validation,
       artifact existence check and explicit non-zero failure exit.

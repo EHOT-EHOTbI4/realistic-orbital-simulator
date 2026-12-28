@@ -83,20 +83,21 @@ python3 tools/validate_project.py
 
 ### Обязательные секреты репозитория
 
-Без них GameCI не сможет активировать Unity:
+Текущий GameCI CLI `v0.1.86` поддерживает account activation для personal
+license через `UNITY_EMAIL` и `UNITY_PASSWORD`. Для professional/Plus или
+machine-bound license могут потребоваться `UNITY_SERIAL` либо `UNITY_LICENSE`.
 
 `Settings > Secrets and variables > Actions`:
 
-- `UNITY_LICENSE` — содержимое файла `Unity_lic.ulf` после ручной активации
-  в Unity Hub;
 - `UNITY_EMAIL` — e-mail аккаунта Unity;
-- `UNITY_PASSWORD` — пароль аккаунта Unity.
+- `UNITY_PASSWORD` — пароль аккаунта Unity;
+- `UNITY_SERIAL` или `UNITY_LICENSE` — только если выбран соответствующий
+  тип лицензии.
 
 На момент аудита в репозитории были найдены только `UNITY_EMAIL` и
 `UNITY_PASSWORD`; `UNITY_LICENSE` и `UNITY_SERIAL` отсутствуют. Значения secrets
-не читались и не выводились. Текущий GameCI CLI может использовать account
-activation для personal license; для professional/Plus нужен `UNITY_SERIAL`
-(либо подходящий license file) в соответствии с документацией GameCI.
+не читались и не выводились. Test job уже подтвердил успешную personal account
+activation в Unity 6.7.
 
 ### Секреты и токены
 

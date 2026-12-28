@@ -96,7 +96,7 @@ require(
 workflow = read(".github/workflows/build.yml")
 for required_text in (
     "game-ci/unity-test-runner@v4.4.1",
-    "game-ci/unity-builder@v5.0.1",
+    "game-ci/unity-builder@v6.0.1",
     "ubuntu-6000.7.0f1-base-4.0.0",
     "ubuntu-6000.7.0f1-windows-mono-4.0.0",
     "GAME_CI_COVERAGE_ENABLED: 'false'",
