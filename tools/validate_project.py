@@ -110,7 +110,7 @@ require(
     "Do not use coverageEnabled:false with unity-test-runner v4.4.1; use GAME_CI_COVERAGE_ENABLED",
 )
 require(
-    not re.search(r"(?m)^\\s*GAME_CI_CLI_VERSION\\s*:", workflow),
+    not re.search(r"(?m)^\s*GAME_CI_CLI_VERSION\s*:", workflow),
     "Do not set GAME_CI_CLI_VERSION in the environment; pin cliVersion in the step instead",
 )
 
@@ -124,6 +124,23 @@ for extension in ("*.fbx", "*.glb", "*.png", "*.exr", "*.wav"):
         f"{extension} filter=lfs" in lfs_rules,
         f"Git LFS rule is missing for {extension}",
     )
+
+# Unity asset GUIDs are exactly 32 hexadecimal characters and must be unique.
+guid_pattern = re.compile(r"(?m)^guid:\s*(\S+)\s*$")
+seen_guids: dict[str, str] = {}
+for path in (ROOT / "Assets").rglob("*.meta"):
+    match = guid_pattern.search(path.read_text(encoding="utf-8"))
+    relative = path.relative_to(ROOT).as_posix()
+    require(match is not None, f"missing Unity GUID in {relative}")
+    if match is None:
+        continue
+    guid = match.group(1)
+    require(
+        re.fullmatch(r"[0-9a-fA-F]{32}", guid) is not None,
+        f"Unity GUID must contain exactly 32 hexadecimal characters: {relative}",
+    )
+    require(guid not in seen_guids, f"duplicate Unity GUID in {relative} and {seen_guids.get(guid, '')}")
+    seen_guids[guid] = relative
 
 # Scan text files, but never follow generated dependency/build directories or
 # Git internals. The patterns are for accidental credential material, not for
