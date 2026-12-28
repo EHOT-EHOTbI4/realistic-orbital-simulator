@@ -64,6 +64,15 @@ require(
     f"ProjectVersion.txt must select {EXPECTED_UNITY}",
 )
 
+project_settings = read("ProjectSettings/ProjectSettings.asset")
+require(
+    any(
+        line.strip() in {"activeInputHandler: 0", "activeInputHandler: 1", "activeInputHandler: 2"}
+        for line in project_settings.splitlines()
+    ),
+    "ProjectSettings.asset must explicitly select a valid activeInputHandler (0, 1, or 2)",
+)
+
 for relative in (
     "Assets/_Project/Scenes/LaunchScene.unity",
     "Assets/_Project/Editor/BuildScript.cs",
