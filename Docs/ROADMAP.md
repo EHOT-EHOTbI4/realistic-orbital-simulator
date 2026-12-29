@@ -36,6 +36,9 @@ and neutral engineering part names. No third-party trademarks.
       drag/RK4 and N-body integrator foundations.
 - [x] Deterministic `OrbitalFlightModel` and LaunchScene `OrbitalGame` smoke
       bootstrap with floating-origin vessel/camera sync (CI run `52330830064`).
+- [x] Playable gameplay smoke increment: interior/exterior camera modes, local
+      EVA/undocking/docking, throttle/engine/staging, simple HUD and tests
+      (CI run `52440079828`). EVA remains rocket-local and holds rocket state.
 - [ ] Full vessel state, player controls, high-warp substep budgeting and
       camera-relative rendering verification.
 
@@ -51,6 +54,7 @@ and neutral engineering part names. No third-party trademarks.
 
 - [ ] Assembly editor with node snapping and staging.
 - [ ] Per-stage TWR and delta-v (rocket equation), mass budget.
+- [x] Simple flight HUD and keyboard smoke controls (CI run `52440079828`).
 - [ ] Flight HUD: navball, orbit map (apoapsis/periapsis), manoeuvre nodes.
 
 ## Stage 5 — Polish and release build

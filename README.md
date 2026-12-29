@@ -5,12 +5,14 @@
 только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
 инженерные обозначения деталей.
 
-> Статус: **Stage 1 CI skeleton + Stage 2 orbital smoke foundation**. Run
-> `52330830064` прошёл static validation, EditMode (`17/17`), PlayMode (`3/3`)
-> и StandaloneWindows64 build. LaunchScene bootstrap создаёт orbital vessel и
-> follow camera. Это ещё не готовый играбельный симулятор: для полного HDRP-скена
-> нужен один раз запустить HDRP Wizard в Editor; full controls, assets и gameplay
-> остаются pending.
+> Статус: **Stage 1 CI skeleton + Stage 2 orbital smoke foundation + playable
+> gameplay smoke increment**. Run `52440079828` прошёл static validation,
+> EditMode (`22/22`), PlayMode (`4/4`) и StandaloneWindows64 build для коммита
+> `5ec1053`. LaunchScene bootstrap создаёт orbital vessel, follow camera и
+> простой gameplay loop: cockpit/exterior, локальный EVA/docking, throttle,
+> engine, staging и HUD. Это ещё не полный играбельный симулятор: во время EVA
+> состояние ракеты удерживается; detailed modular/PBR assets и один раз HDRP
+> Wizard в Editor остаются pending. Отчёт: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 
 ## Стек
@@ -21,7 +23,8 @@
 - Double-precision орбитальная математика (`DoubleVector3`), Floating Origin,
   two-body propagation, Keplerian elements, drag/RK4 и N-body foundations;
   `OrbitalFlightModel` + `OrbitalGame` дают LaunchScene orbital smoke loop;
-  full controls/high-warp integration ещё pending.
+  простые игровые controls доступны, full mission controls/high-warp integration
+  ещё pending.
 - Input System backend явно включён через `activeInputHandler: 1`.
 - Git LFS для моделей, текстур и аудио.
 - GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
@@ -35,9 +38,10 @@ Assets/
     Scenes/       LaunchScene
     Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController,
                   TwoBodyPropagator, OrbitalElements, AtmosphericDrag, NBodyIntegrator,
-                  OrbitalFlightModel, OrbitalGame, GameBootstrap
-    Tests/EditMode/ Orbital mechanics, flight model + smoke tests
-    Tests/PlayMode/ Floating-origin, runner + OrbitalGame smoke tests
+                  OrbitalFlightModel, OrbitalGame, GameBootstrap,
+                  RocketFlightState, GameplaySession, RocketGameplay
+    Tests/EditMode/ Orbital mechanics, flight model + gameplay state tests
+    Tests/PlayMode/ Floating-origin, runner + OrbitalGame/gameplay smoke tests
     Models/ Textures/ Materials/ Prefabs/ VFX/ Audio/ UI/
   Settings/HDRP/  место для editor-generated HDRP assets
 Packages/manifest.json
@@ -57,6 +61,18 @@ Docs/ROADMAP.md
    `Window > Rendering > High Definition RP > HDRP Wizard` и назначьте
    generated asset в `Project Settings > Graphics` и `Quality`.
    Подробности: `Assets/Settings/HDRP/README.md`.
+
+### Playable smoke controls
+
+В LaunchScene после запуска доступны простые keyboard controls и IMGUI HUD:
+
+- `W` / `S` — throttle вверх/вниз; `Space` — engine; `T` — staging.
+- `F` — cockpit/exterior; `E` — undock/EVA и docking рядом с ракетой.
+- В EVA `WASD` движут astronaut в локальных осях ракеты, `Space` / `Q` — up/down.
+- `R` — сброс smoke flight.
+
+Это локальный smoke loop: во время EVA состояние ракеты удерживается. Полный
+отчёт и границы инкремента: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
 
 ### Статическая проверка без Unity
 
