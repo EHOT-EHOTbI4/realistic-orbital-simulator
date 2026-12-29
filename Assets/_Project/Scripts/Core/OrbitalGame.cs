@@ -33,6 +33,9 @@ namespace OrbitalSimulator.Core
         public FloatingOrigin OriginController => floatingOrigin;
         public TimeController WarpController => timeController;
         public Transform VesselVisual => vesselVisual;
+        public Camera FollowCamera => followCamera;
+        public bool AutomaticSimulation { get; set; } = true;
+        public bool AutomaticCamera { get; set; } = true;
 
         private void Awake()
         {
@@ -47,12 +50,15 @@ namespace OrbitalSimulator.Core
             {
                 // TimeController owns Time.timeScale, so Time.deltaTime already
                 // includes the selected warp. The model bounds each integration step.
-                model.Advance(
-                    Time.deltaTime,
-                    ValidMaximumStep(),
-                    referenceDensity,
-                    scaleHeight,
-                    ballisticCoefficient);
+                if (AutomaticSimulation)
+                {
+                    model.Advance(
+                        Time.deltaTime,
+                        ValidMaximumStep(),
+                        referenceDensity,
+                        scaleHeight,
+                        ballisticCoefficient);
+                }
                 SyncVisual();
             }
             catch (Exception exception)
@@ -72,6 +78,14 @@ namespace OrbitalSimulator.Core
                 referenceDensity,
                 scaleHeight,
                 ballisticCoefficient);
+            SyncVisual();
+        }
+
+        /// <summary>Accepts an externally controlled double-precision vessel state.</summary>
+        public void SetVesselState(OrbitalState state)
+        {
+            EnsureInitialized();
+            model.SetState(state);
             SyncVisual();
         }
 
@@ -133,11 +147,11 @@ namespace OrbitalSimulator.Core
         {
             if (vesselVisual != null) return;
 
-            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            visual.name = "Orbital Vessel";
+            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            visual.name = "Rocket / Orbital Vessel";
             visual.transform.SetParent(transform, false);
             visual.transform.localPosition = Vector3.zero;
-            visual.transform.localScale = Vector3.one * 10.0f;
+            visual.transform.localScale = new Vector3(4.0f, 8.0f, 4.0f);
 
             Collider visualCollider = visual.GetComponent<Collider>();
             if (visualCollider != null)
@@ -158,7 +172,7 @@ namespace OrbitalSimulator.Core
             DoubleVector3 worldPosition = model.VesselState.Position;
             floatingOrigin.TryRebase(worldPosition);
             vesselVisual.position = floatingOrigin.WorldToLocalFloat(worldPosition);
-            SyncCamera();
+            if (AutomaticCamera) SyncCamera();
         }
 
         private void SyncCamera()

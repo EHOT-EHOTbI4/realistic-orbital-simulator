@@ -1,7 +1,9 @@
 {
     "name": "OrbitalSimulator.Core",
     "rootNamespace": "OrbitalSimulator.Core",
-    "references": [],
+    "references": [
+        "Unity.InputSystem"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

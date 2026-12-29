@@ -13,10 +13,21 @@ namespace OrbitalSimulator.Core
         private static void BootstrapLaunchScene()
         {
             if (SceneManager.GetActiveScene().name != "LaunchScene") return;
-            if (Object.FindObjectOfType<OrbitalGame>() != null) return;
 
-            var host = new GameObject("Orbital Game");
-            host.AddComponent<OrbitalGame>();
+            OrbitalGame orbital = Object.FindObjectOfType<OrbitalGame>();
+            GameObject host;
+            if (orbital == null)
+            {
+                host = new GameObject("Orbital Game");
+                host.AddComponent<OrbitalGame>();
+            }
+            else
+            {
+                host = orbital.gameObject;
+            }
+
+            if (host.GetComponent<RocketGameplay>() == null)
+                host.AddComponent<RocketGameplay>();
         }
     }
 }
