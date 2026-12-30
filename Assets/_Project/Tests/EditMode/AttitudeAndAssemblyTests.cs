@@ -157,9 +157,9 @@ namespace OrbitalSimulator.Tests.EditMode
         {
             var assembly = new RocketAssembly();
             assembly.AddPart(new RocketPart("Lower", RocketPartType.FuelTank, 1_000.0, 0.0,
-                CoreNode, new DoubleVector3(0.0, -1.0, 0.0), sizeMeters: new DoubleVector3(2.0, 2.0, 2.0)));
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, -1.0, 0.0), sizeMeters: new DoubleVector3(2.0, 2.0, 2.0)));
             assembly.AddPart(new RocketPart("Upper", RocketPartType.Payload, 3_000.0, 0.0,
-                CoreNode, new DoubleVector3(0.0, 3.0, 0.0), sizeMeters: new DoubleVector3(2.0, 2.0, 2.0)));
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, 3.0, 0.0), sizeMeters: new DoubleVector3(2.0, 2.0, 2.0)));
 
             Assert.That(assembly.TotalMassKg, Is.EqualTo(4_000.0).Within(1e-9));
             Assert.That(assembly.CentreOfMassLocal.Y, Is.EqualTo(2.0).Within(1e-9));
