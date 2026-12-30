@@ -5,8 +5,9 @@ namespace OrbitalSimulator.Core
     /// <summary>
     /// Powered vessel state with double-precision SI kinematics, rocket-equation
     /// propellant flow and bounded RK4 substeps. Gravity and aerodynamic drag
-    /// come from <see cref="FlightEnvironment"/>; thrust follows the physical
-    /// attitude vector supplied by the caller.
+    /// come from <see cref="FlightEnvironment"/>. When coupled to a
+    /// <see cref="RocketAssembly"/>, thrust direction and attitude torque come
+    /// from the real part configuration and physical <see cref="RocketAttitudeState"/>.
     /// </summary>
     public sealed class RocketFlightState
     {
@@ -56,33 +57,51 @@ namespace OrbitalSimulator.Core
         public bool EngineOn { get; private set; }
         public double TotalMassKg => DryMassKg + FuelKg;
 
+        /// <summary>Optional physical assembly driving thrust direction and torque.</summary>
+        public RocketAssembly Assembly { get; set; }
+        public AttitudeControls AttitudeControls { get; set; }
+        public SASController Sas { get; set; }
+
         /// <summary>Current propellant mass flow in kg/s while the engine fires.</summary>
-        public double MassFlowRate => EngineOn && FuelKg > 0.0
-            ? (MaxThrustN * Throttle) / (SpecificImpulseSeconds * StandardGravity)
-            : 0.0;
+        public double MassFlowRate => Assembly != null
+            ? Assembly.TotalMassFlowKgPerSecond
+            : EngineOn && FuelKg > 0.0
+                ? (MaxThrustN * Throttle) / (SpecificImpulseSeconds * StandardGravity)
+                : 0.0;
 
         /// <summary>Ideal rocket-equation delta-v remaining (m/s).</summary>
-        public double DeltaVRemaining => FuelKg <= 0.0
-            ? 0.0
-            : SpecificImpulseSeconds * StandardGravity * Math.Log(TotalMassKg / DryMassKg);
+        public double DeltaVRemaining => Assembly != null
+            ? Assembly.DeltaVRemaining
+            : FuelKg <= 0.0
+                ? 0.0
+                : SpecificImpulseSeconds * StandardGravity * Math.Log(TotalMassKg / DryMassKg);
 
         public double ThrustToWeightRatio(FlightEnvironment environment)
-            => MaxThrustN / (TotalMassKg * environment.SurfaceGravity);
+        {
+            double thrust = Assembly != null ? Assembly.CurrentAvailableThrustN : MaxThrustN;
+            return thrust / (TotalMassKg * environment.SurfaceGravity);
+        }
 
         public void SetThrottle(double value)
         {
             if (double.IsNaN(value) || double.IsInfinity(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             Throttle = Math.Max(0.0, Math.Min(1.0, value));
+            if (Assembly != null && !EngineOn) Assembly.SetEngineCommands(false, Throttle);
         }
 
         public void ToggleEngine()
         {
             EngineOn = !EngineOn;
-            if (EngineOn && FuelKg <= 0.0) EngineOn = false;
+            if (EngineOn && FuelKg <= 0.0 && Assembly == null) EngineOn = false;
+            if (Assembly != null) Assembly.SetEngineCommands(EngineOn, Throttle);
         }
 
-        public void Shutdown() => EngineOn = false;
+        public void Shutdown()
+        {
+            EngineOn = false;
+            Assembly?.SetEngineCommands(false, 0.0);
+        }
 
         public void SetKinematics(DoubleVector3 position, DoubleVector3 velocity)
         {
@@ -205,6 +224,66 @@ namespace OrbitalSimulator.Core
             }
         }
 
+        /// <summary>
+        /// Full coupled translational + rotational RK4 step driven by a
+        /// physical <see cref="RocketAssembly"/>. Energy and momentum are
+        /// integrated with the same substep for both translational and
+        /// rotational dynamics.
+        /// </summary>
+        public void AdvanceCoupled(FlightEnvironment environment, double step)
+        {
+            if (Assembly == null || step <= 0.0) return;
+
+            RocketAttitudeState attitude = Assembly.Attitude;
+            RocketAttitudeController attitudeController = Assembly.AttitudeController;
+            SASController sas = Sas ?? Assembly.Sas;
+
+            Assembly.UpdateEngineResponse(step);
+            DoubleVector3 torque = DoubleVector3.Zero;
+            if (sas != null)
+            {
+                torque += sas.ComputeTorque(
+                    attitude, Position, Velocity, environment.GravitationalParameter);
+            }
+            torque += attitudeController.ComputeTorque(
+                AttitudeControls, attitude, Assembly.GimballedEngine, Assembly.CurrentAvailableThrustN);
+
+            DoubleVector3 thrustInertial = Assembly.TotalThrustInertial(attitude.Orientation);
+            double totalMass = Assembly.TotalMassKg;
+            double massFlow = Assembly.TotalMassFlowKgPerSecond;
+            double fuelUsed = Math.Min(Assembly.TotalPropellantKg, massFlow * step);
+
+            var parameters = new DynamicsParameters
+            {
+                Environment = environment,
+                HasEnvironment = true,
+                ConstantGravity = DoubleVector3.Zero,
+                ThrustUnit = thrustInertial,
+                EffectiveThrust = Assembly.CurrentAvailableThrustN,
+                InitialMass = totalMass,
+                FuelUsedThisStep = fuelUsed,
+                BallisticCoefficient = Assembly.BallisticCoefficient
+            };
+
+            var state = new OrbitalState(Position, Velocity);
+            OrbitalState k1 = Derivative(state, 0.0, parameters);
+            OrbitalState k2 = Derivative(Advance(state, k1, step * 0.5), 0.5, parameters);
+            OrbitalState k3 = Derivative(Advance(state, k2, step * 0.5), 0.5, parameters);
+            OrbitalState k4 = Derivative(Advance(state, k3, step), 1.0, parameters);
+
+            Position = state.Position + (step / 6.0) *
+                (k1.Position + 2.0 * k2.Position + 2.0 * k3.Position + k4.Position);
+            Velocity = state.Velocity + (step / 6.0) *
+                (k1.Velocity + 2.0 * k2.Velocity + 2.0 * k3.Velocity + k4.Velocity);
+
+            Assembly.AdvancePropellant(step);
+            Assembly.StepAttitude(step, torque);
+            DryMassKg = Assembly.DryMassKg;
+            FuelKg = Assembly.TotalPropellantKg;
+            EngineOn = Assembly.AnyEngineIgnited;
+            MaxThrustN = Assembly.MaxAvailableThrustN;
+        }
+
         private double ActiveThrust()
             => EngineOn && FuelKg > 0.0 && Throttle > 0.0 ? MaxThrustN * Throttle : 0.0;
 
@@ -245,7 +324,9 @@ namespace OrbitalSimulator.Core
             if (parameters.EffectiveThrust > 0.0)
             {
                 double mass = parameters.InitialMass - parameters.FuelUsedThisStep * stepFraction;
-                acceleration += parameters.ThrustUnit * (parameters.EffectiveThrust / mass);
+                double thrustMagnitude = parameters.ThrustUnit.Length;
+                if (thrustMagnitude > 0.0)
+                    acceleration += (parameters.ThrustUnit / thrustMagnitude) * (parameters.EffectiveThrust / mass);
             }
 
             return new OrbitalState(state.Velocity, acceleration);

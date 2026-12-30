@@ -1,0 +1,384 @@
+using System;
+using System.Collections.Generic;
+
+namespace OrbitalSimulator.Core
+{
+    /// <summary>
+    /// Physical part-based rocket configuration. Owns dry mass, propellant,
+    /// centre of mass, principal inertia tensor, engines, RCS/reaction wheels
+    /// and the rigid-body attitude state. Every value here feeds the physics
+    /// integrator; nothing is visual-only.
+    /// Nodes are integer stages: parts attached to node 0 separate first,
+    /// node 1 next, etc. The command/payload core has node int.MaxValue.
+    /// </summary>
+    public sealed class RocketAssembly
+    {
+        public const int CoreNode = int.MaxValue;
+
+        private readonly List<RocketPart> parts = new List<RocketPart>();
+        private readonly List<EngineModel> engines = new List<EngineModel>();
+
+        public RocketAssembly(DoubleQuaternion orientation = default)
+        {
+            Attitude = new RocketAttitudeState(
+                orientation.W == 0.0 && orientation.X == 0.0 && orientation.Y == 0.0 && orientation.Z == 0.0
+                    ? DoubleQuaternion.Identity
+                    : orientation,
+                DoubleVector3.Zero,
+                new DoubleVector3(1.0, 1.0, 1.0));
+            AttitudeController = new RocketAttitudeController();
+            Sas = new SASController();
+            RecomputeDerivedData();
+        }
+
+        public IReadOnlyList<RocketPart> Parts => parts;
+        public IReadOnlyList<EngineModel> Engines => engines;
+        public RocketAttitudeState Attitude { get; private set; }
+        public RocketAttitudeController AttitudeController { get; }
+        public SASController Sas { get; }
+        public EngineModel GimballedEngine { get; private set; }
+
+        public double DryMassKg { get; private set; }
+        public double TotalPropellantKg { get; private set; }
+        public double TotalMassKg => DryMassKg + TotalPropellantKg;
+        public DoubleVector3 CentreOfMassLocal { get; private set; }
+        public DoubleVector3 PrincipalInertia { get; private set; }
+        public double BallisticCoefficient { get; set; }
+        public double CurrentAvailableThrustN { get; private set; }
+        public double MaxAvailableThrustN { get; private set; }
+        public double RcsTorqueNm { get; private set; }
+        public double ReactionWheelTorqueNm { get; private set; }
+
+        public int LowestAttachNode { get; private set; } = CoreNode;
+        public bool HasDetachableStage => LowestAttachNode != CoreNode;
+
+        public double DeltaVRemaining
+        {
+            get
+            {
+                double dry = DryMassKg;
+                double propellant = TotalPropellantKg;
+                if (propellant <= 0.0 || dry <= 0.0) return 0.0;
+
+                // Piecewise rocket-equation integration across stages and
+                // engines with differing specific impulses.
+                double remaining = propellant;
+                double mass = dry + remaining;
+                double deltaV = 0.0;
+                var groups = new List<Tuple<double, double>>();
+                foreach (EngineModel engine in engines)
+                {
+                    if (engine.PropellantKg > 0.0)
+                        groups.Add(Tuple.Create(engine.PropellantKg, engine.SpecificImpulseSeconds));
+                }
+                // Include tank propellant not directly owned by an engine using
+                // the average active engine Isp (conservative engineering model).
+                double enginePropellant = 0.0;
+                double ispWeighted = 0.0;
+                foreach (var group in groups)
+                {
+                    enginePropellant += group.Item1;
+                    ispWeighted += group.Item1 * group.Item2;
+                }
+                double tankOnly = Math.Max(0.0, remaining - enginePropellant);
+                if (tankOnly > 0.0)
+                {
+                    double isp = enginePropellant > 0.0 ? ispWeighted / enginePropellant : 300.0;
+                    groups.Add(Tuple.Create(tankOnly, isp));
+                }
+
+                foreach (var group in groups)
+                {
+                    double burn = Math.Min(remaining, group.Item1);
+                    if (burn <= 0.0) continue;
+                    double nextMass = mass - burn;
+                    deltaV += group.Item2 * RocketFlightState.StandardGravity * Math.Log(mass / nextMass);
+                    remaining -= burn;
+                    mass = nextMass;
+                }
+                return deltaV;
+            }
+        }
+
+        public bool AddPart(RocketPart part)
+        {
+            if (part == null) throw new ArgumentNullException(nameof(part));
+            if (part.AttachNode < 0) throw new ArgumentException("Attach node must be non-negative.");
+            parts.Add(part);
+            if (part.Engine != null)
+            {
+                engines.Add(part.Engine);
+                if (GimballedEngine == null && part.Engine.CanGimbal)
+                    GimballedEngine = part.Engine;
+            }
+            RecomputeDerivedData();
+            return true;
+        }
+
+        /// <summary>
+        /// Validates that detachable parts form contiguous stage groups and
+        /// that at least one core part exists. Returns false when invalid.
+        /// </summary>
+        public bool ValidateConnections()
+        {
+            if (parts.Count == 0) return false;
+            bool hasCore = false;
+            var nodes = new HashSet<int>();
+            foreach (RocketPart part in parts)
+            {
+                if (part.AttachNode == CoreNode) hasCore = true;
+                else nodes.Add(part.AttachNode);
+            }
+            if (!hasCore) return false;
+            int expected = 0;
+            foreach (int node in nodes)
+            {
+                if (node != expected) return false;
+                expected++;
+            }
+            return true;
+        }
+
+        public void SetEngineCommands(bool ignited, double throttle)
+        {
+            foreach (EngineModel engine in engines)
+            {
+                if (engine == GimballedEngine || GimballedEngine == null)
+                    engine.SetCommand(ignited, throttle);
+                else if (!engine.CanGimbal && engine.Type == EngineType.Solid)
+                    engine.SetCommand(ignited, 1.0);
+                else
+                    engine.SetCommand(ignited, throttle);
+            }
+            RecomputeThrust();
+        }
+
+        public void UpdateEngineResponse(double deltaTime)
+        {
+            foreach (EngineModel engine in engines)
+                engine.UpdateResponse(deltaTime);
+            RecomputeThrust();
+        }
+
+        public void AdvancePropellant(double deltaTime)
+        {
+            foreach (EngineModel engine in engines)
+                engine.Consume(deltaTime);
+            double enginePropellant = 0.0;
+            foreach (EngineModel engine in engines)
+                enginePropellant += engine.PropellantKg;
+
+            double totalCapacity = 0.0;
+            foreach (RocketPart part in parts)
+                if (part.HasPropellant) totalCapacity += part.PropellantCapacityKg;
+
+            foreach (RocketPart part in parts)
+            {
+                if (!part.HasPropellant) continue;
+                double ratio = totalCapacity > 0.0
+                    ? part.PropellantCapacityKg / totalCapacity
+                    : 0.0;
+                part.PropellantKg = Math.Min(part.PropellantCapacityKg, enginePropellant * ratio);
+            }
+            RecomputeDerivedData();
+        }
+
+        /// <summary>World (inertial) thrust vector from all active engines.</summary>
+        public DoubleVector3 TotalThrustInertial(DoubleQuaternion orientation)
+        {
+            DoubleVector3 total = DoubleVector3.Zero;
+            foreach (EngineModel engine in engines)
+            {
+                double thrust = engine.CurrentThrustN;
+                if (thrust > 0.0)
+                    total += orientation.Rotate(engine.LocalThrustDirection()) * thrust;
+            }
+            return total;
+        }
+
+        public double TotalMassFlowKgPerSecond
+        {
+            get
+            {
+                double flow = 0.0;
+                foreach (EngineModel engine in engines) flow += engine.MaxMassFlowKgPerSecond * engine.EffectiveThrottle;
+                return flow;
+            }
+        }
+
+        public bool AnyEngineIgnited
+        {
+            get
+            {
+                foreach (EngineModel engine in engines)
+                    if (engine.IsIgnited && engine.EffectiveThrottle > 0.0) return true;
+                return false;
+            }
+        }
+
+        public void StepAttitude(double deltaTime, DoubleVector3 externalTorque)
+        {
+            Attitude.Advance(deltaTime, (omega, q) => externalTorque, deltaTime);
+        }
+
+        /// <summary>
+        /// Separates the lowest-numbered detachable node and returns it as an
+        /// independent assembly with preserved mass, attitude and angular
+        /// velocity, plus the separation impulse applied to each assembly.
+        /// Both assemblies receive equal and opposite momentum changes.
+        /// </summary>
+        public RocketAssembly SeparateStage(DoubleVector3 separationImpulseN)
+        {
+            if (!ValidateConnections()) throw new InvalidOperationException("Rocket assembly connections are invalid.");
+            if (!HasDetachableStage) return null;
+
+            int node = LowestAttachNode;
+            var jettisonedParts = new List<RocketPart>();
+            foreach (RocketPart part in parts)
+                if (part.AttachNode == node) jettisonedParts.Add(part);
+
+            var stage = new RocketAssembly(Attitude.Orientation);
+            foreach (RocketPart part in jettisonedParts)
+            {
+                parts.Remove(part);
+                engines.Remove(part.Engine);
+                if (GimballedEngine == part.Engine) GimballedEngine = null;
+                stage.AddPart(part);
+                part.PropellantKg = part.PropellantCapacityKg;
+                if (part.Engine != null) part.Engine.Refuel(part.Engine.PropellantCapacityKg);
+            }
+            stage.Attitude.SetState(Attitude.Orientation, Attitude.AngularVelocity);
+            stage.SetEngineCommands(false, 0.0);
+            SetEngineCommands(false, 0.0);
+
+            RecomputeDerivedData();
+            stage.RecomputeDerivedData();
+
+            // Equal and opposite linear impulse: deltaP = J, -J.
+            stage.SeparationLinearImpulse = separationImpulseN;
+            SeparationLinearImpulse = -separationImpulseN;
+            return stage;
+        }
+
+        public DoubleVector3 SeparationLinearImpulse { get; private set; } = DoubleVector3.Zero;
+
+        public void ApplySeparationImpulse()
+        {
+            if (SeparationLinearImpulse.LengthSquared <= 0.0) return;
+            // Caller applies to RocketFlightState; consumed here to avoid repeats.
+            SeparationLinearImpulse = DoubleVector3.Zero;
+        }
+
+        private void RecomputeThrust()
+        {
+            CurrentAvailableThrustN = 0.0;
+            MaxAvailableThrustN = 0.0;
+            foreach (EngineModel engine in engines)
+            {
+                CurrentAvailableThrustN += engine.CurrentThrustN;
+                MaxAvailableThrustN += engine.MaxThrustN * engine.EffectiveThrottle;
+            }
+        }
+
+        public void RecomputeDerivedData()
+        {
+            double dry = 0.0;
+            double propellant = 0.0;
+            int lowest = CoreNode;
+            foreach (RocketPart part in parts)
+            {
+                dry += part.DryMassKg;
+                propellant += part.PropellantKg;
+                if (part.AttachNode < lowest) lowest = part.AttachNode;
+            }
+            DryMassKg = dry;
+            TotalPropellantKg = propellant;
+            LowestAttachNode = lowest;
+
+            double totalMass = TotalMassKg;
+            DoubleVector3 weighted = DoubleVector3.Zero;
+            foreach (RocketPart part in parts)
+                weighted += part.PositionLocal * part.CurrentMassKg;
+            CentreOfMassLocal = totalMass > 0.0 ? weighted / totalMass : DoubleVector3.Zero;
+
+            DoubleVector3 inertia = DoubleVector3.Zero;
+            foreach (RocketPart part in parts)
+            {
+                DoubleVector3 local = part.LocalInertia();
+                DoubleVector3 r = CentreOfMassLocal - part.PositionLocal;
+                inertia += new DoubleVector3(
+                    local.X + part.CurrentMassKg * (r.Y * r.Y + r.Z * r.Z),
+                    local.Y + part.CurrentMassKg * (r.X * r.X + r.Z * r.Z),
+                    local.Z + part.CurrentMassKg * (r.X * r.X + r.Y * r.Y));
+            }
+            PrincipalInertia = new DoubleVector3(
+                Math.Max(1.0, inertia.X),
+                Math.Max(1.0, inertia.Y),
+                Math.Max(1.0, inertia.Z));
+            Attitude.SetInertia(PrincipalInertia);
+
+            rcsTorqueNm = 0.0;
+            reactionWheelTorqueNm = 0.0;
+            foreach (RocketPart part in parts)
+            {
+                rcsTorqueNm += part.RcsTorqueNm;
+                reactionWheelTorqueNm += part.ReactionWheelTorqueNm;
+            }
+            RcsTorqueNm = rcsTorqueNm;
+            ReactionWheelTorqueNm = reactionWheelTorqueNm;
+            AttitudeController.RcsTorqueNm = Math.Max(AttitudeController.RcsTorqueNm, rcsTorqueNm);
+            AttitudeController.ReactionWheelTorqueNm = Math.Max(AttitudeController.ReactionWheelTorqueNm, reactionWheelTorqueNm);
+            RecomputeThrust();
+        }
+
+        /// <summary>Factory for the player's starter launch vehicle (real SI masses).</summary>
+        public static RocketAssembly CreateStarterVehicle(DoubleQuaternion orientation = default)
+        {
+            var assembly = new RocketAssembly(orientation);
+            // Booster stage (node 0)
+            assembly.AddPart(new RocketPart(
+                "Booster Tank", RocketPartType.FuelTank, 1_500.0, 9_000.0, 0,
+                new DoubleVector3(0.0, -12.0, 0.0), sizeMeters: new DoubleVector3(2.4, 10.0, 2.4)));
+            assembly.AddPart(new RocketPart(
+                "Booster Engine", RocketPartType.LiquidEngine, 900.0, 0.0, 0,
+                new DoubleVector3(0.0, -17.0, 0.0),
+                engine: new EngineModel("Main Liquid Engine", EngineType.Liquid,
+                    900_000.0, 300.0, 900.0, 0.0, 6.0, new DoubleVector3(0.0, -17.0, 0.0),
+                    0.2, 4.0),
+                sizeMeters: new DoubleVector3(1.4, 2.5, 1.4)));
+            assembly.AddPart(new RocketPart(
+                "Stage Decoupler", RocketPartType.Decoupler, 200.0, 0.0, 0,
+                new DoubleVector3(0.0, -6.5, 0.0), sizeMeters: new DoubleVector3(2.4, 0.4, 2.4)));
+            // Upper stage (node 1)
+            assembly.AddPart(new RocketPart(
+                "Upper Tank", RocketPartType.FuelTank, 600.0, 3_000.0, 1,
+                new DoubleVector3(0.0, -2.5, 0.0), sizeMeters: new DoubleVector3(2.0, 6.0, 2.0)));
+            assembly.AddPart(new RocketPart(
+                "Vacuum Engine", RocketPartType.LiquidEngine, 450.0, 0.0, 1,
+                new DoubleVector3(0.0, -6.0, 0.0),
+                engine: new EngineModel("Upper Stage Engine", EngineType.Liquid,
+                    220_000.0, 340.0, 450.0, 0.0, 4.0, new DoubleVector3(0.0, -6.0, 0.0),
+                    0.1, 5.0),
+                sizeMeters: new DoubleVector3(1.2, 2.0, 1.2)));
+            // Core (command + payload + control)
+            assembly.AddPart(new RocketPart(
+                "Command Module", RocketPartType.CommandModule, 1_200.0, 0.0, CoreNode,
+                new DoubleVector3(0.0, 2.0, 0.0), rcsTorqueNm: 8_000.0,
+                sizeMeters: new DoubleVector3(2.4, 3.0, 2.4)));
+            assembly.AddPart(new RocketPart(
+                "Science Payload", RocketPartType.Payload, 1_000.0, 0.0, CoreNode,
+                new DoubleVector3(0.0, 4.5, 0.0), sizeMeters: new DoubleVector3(2.0, 2.0, 2.0)));
+            assembly.AddPart(new RocketPart(
+                "RCS Thruster Block", RocketPartType.RcsThruster, 80.0, 0.0, CoreNode,
+                new DoubleVector3(0.0, 1.0, 0.0), rcsTorqueNm: 6_000.0,
+                sizeMeters: new DoubleVector3(0.8, 0.8, 0.8)));
+            assembly.AddPart(new RocketPart(
+                "Reaction Wheel Assembly", RocketPartType.ReactionWheel, 120.0, 0.0, CoreNode,
+                new DoubleVector3(0.0, 1.5, 0.0), reactionWheelTorqueNm: 2_500.0,
+                sizeMeters: new DoubleVector3(0.8, 0.8, 0.8)));
+            assembly.BallisticCoefficient = 0.00015;
+            assembly.RecomputeDerivedData();
+            return assembly;
+        }
+    }
+}

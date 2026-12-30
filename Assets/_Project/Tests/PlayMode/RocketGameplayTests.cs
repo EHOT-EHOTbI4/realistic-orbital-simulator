@@ -89,5 +89,56 @@ namespace OrbitalSimulator.Tests.PlayMode
 
             yield return null;
         }
+
+        [UnityTest]
+        public IEnumerator RocketGameplay_PhysicalAssemblyAttitudeSasAndStaging()
+        {
+            var host = new GameObject("Rocket gameplay phase 2 test");
+            RocketGameplay gameplay = null;
+            TrajectoryRenderer renderer = null;
+            try
+            {
+                renderer = host.AddComponent<TrajectoryRenderer>();
+                gameplay = host.AddComponent<RocketGameplay>();
+                yield return null;
+
+                Assert.That(gameplay.Assembly, Is.Not.Null);
+                Assert.That(gameplay.Assembly.ValidateConnections(), Is.True);
+                Assert.That(gameplay.Assembly.Parts.Count, Is.GreaterThanOrEqualTo(8));
+                Assert.That(gameplay.Rocket.TotalMassKg,
+                    Is.EqualTo(gameplay.Assembly.TotalMassKg).Within(1e-6));
+                Assert.That(gameplay.Rocket.ThrustToWeightRatio(gameplay.Environment),
+                    Is.GreaterThan(1.0));
+
+                gameplay.SetSasMode(SASMode.Prograde);
+                Assert.That(gameplay.Assembly.Sas.Mode, Is.EqualTo(SASMode.Prograde));
+                gameplay.Rocket.AttitudeControls = new AttitudeControls { Pitch = 0.5 };
+                gameplay.Rocket.SetThrottle(1.0);
+                gameplay.Rocket.ToggleEngine();
+                double fuelBefore = gameplay.Assembly.TotalPropellantKg;
+                gameplay.AdvanceSimulation(2.0);
+
+                Assert.That(gameplay.Assembly.TotalPropellantKg, Is.LessThan(fuelBefore));
+                Assert.That(gameplay.Rocket.Velocity.Length, Is.GreaterThan(0.0));
+                Assert.That(gameplay.Assembly.Attitude.AngularVelocity.Length, Is.GreaterThan(0.0));
+
+                int partsBefore = gameplay.Assembly.Parts.Count;
+                Assert.That(gameplay.SeparateStage(), Is.True);
+                Assert.That(gameplay.SeparationController.SeparatedStages.Count, Is.EqualTo(1));
+                Assert.That(gameplay.Assembly.Parts.Count, Is.LessThan(partsBefore));
+            }
+            finally
+            {
+                Time.timeScale = 1.0f;
+                if (gameplay != null && gameplay.AstronautVisual != null)
+                    Object.DestroyImmediate(gameplay.AstronautVisual.gameObject);
+                OrbitalGame orbital = host.GetComponent<OrbitalGame>();
+                if (orbital != null && orbital.VesselVisual != null)
+                    Object.DestroyImmediate(orbital.VesselVisual.gameObject);
+                Object.DestroyImmediate(host);
+            }
+
+            yield return null;
+        }
     }
 }
