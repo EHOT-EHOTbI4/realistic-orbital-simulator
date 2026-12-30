@@ -6,7 +6,8 @@ namespace OrbitalSimulator.Core
 {
     /// <summary>
     /// Playable smoke controls for the launch scene: cockpit/exterior modes,
-    /// rocket thrust and staging, plus a local EVA/docking loop.
+    /// physical thrust and staging under <see cref="FlightEnvironment"/>,
+    /// warp-aware substepping, plus a local EVA/docking loop.
     /// </summary>
     [RequireComponent(typeof(OrbitalGame))]
     [DisallowMultipleComponent]
@@ -20,18 +21,21 @@ namespace OrbitalSimulator.Core
         [SerializeField] private double fuelKg = 5_000.0;
         [SerializeField] private double maxThrustN = 200_000.0;
         [SerializeField] private double specificImpulseSeconds = 300.0;
+        [SerializeField] private double ballisticCoefficient = 0.00025;
         [SerializeField] private float evaAcceleration = 8.0f;
         [SerializeField] private Transform astronautVisual;
 
         private OrbitalGame orbitalGame;
         private RocketFlightState rocket;
         private GameplaySession session;
+        private FlightEnvironment environment;
         private bool initialized;
 
         public bool IsInitialized => initialized;
         public RocketFlightState Rocket => rocket;
         public GameplaySession Session => session;
         public Transform AstronautVisual => astronautVisual;
+        public FlightEnvironment Environment => environment;
 
         private void Awake()
         {
@@ -46,7 +50,12 @@ namespace OrbitalSimulator.Core
             {
                 HandleInput();
                 if (session.Mode != GameplayMode.Eva)
-                    AdvanceRocket(Math.Min(Time.deltaTime, MaxFrameSimulationSeconds));
+                {
+                    double seconds = orbitalGame.WarpController != null
+                        ? orbitalGame.WarpController.FrameSimulationSeconds(Time.unscaledDeltaTime)
+                        : Math.Min(Time.unscaledDeltaTime, MaxFrameSimulationSeconds);
+                    AdvanceRocket(seconds);
+                }
                 SyncVisuals();
             }
             catch (Exception exception)
@@ -116,6 +125,7 @@ namespace OrbitalSimulator.Core
             orbitalGame.AutomaticSimulation = false;
             orbitalGame.AutomaticCamera = false;
 
+            environment = FlightEnvironment.Earth;
             rocket = CreateRocket();
             session = new GameplaySession();
             orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
@@ -127,14 +137,16 @@ namespace OrbitalSimulator.Core
         private RocketFlightState CreateRocket()
         {
             double altitude = NonNegativeOr(launchAltitude, 100.0);
-            DoubleVector3 position = new DoubleVector3(OrbitalGame.EarthRadius + altitude, 0.0, 0.0);
+            DoubleVector3 position = new DoubleVector3(environment.Radius + altitude, 0.0, 0.0);
             return new RocketFlightState(
                 position,
                 DoubleVector3.Zero,
                 PositiveOr(dryMassKg, 10_000.0),
                 NonNegativeOr(fuelKg, 5_000.0),
                 PositiveOr(maxThrustN, 200_000.0),
-                PositiveOr(specificImpulseSeconds, 300.0));
+                PositiveOr(specificImpulseSeconds, 300.0),
+                2,
+                NonNegativeOr(ballisticCoefficient, 0.0));
         }
 
         private void EnsureAstronaut()
@@ -166,6 +178,11 @@ namespace OrbitalSimulator.Core
                 ResetGame();
                 return;
             }
+
+            if (keyboard[Key.Comma].wasPressedThisFrame && orbitalGame.WarpController != null)
+                orbitalGame.WarpController.WarpDown();
+            if (keyboard[Key.Period].wasPressedThisFrame && orbitalGame.WarpController != null)
+                orbitalGame.WarpController.WarpUp();
 
             if (session.Mode == GameplayMode.Eva)
             {
@@ -206,26 +223,28 @@ namespace OrbitalSimulator.Core
             return DoubleVector3.FromVector3(direction.normalized) * acceleration;
         }
 
-        private void AdvanceRocket(double deltaTime)
+        private void AdvanceRocket(double requestedSeconds)
         {
-            if (deltaTime <= 0.0) return;
+            if (requestedSeconds <= 0.0 || double.IsNaN(requestedSeconds) ||
+                double.IsInfinity(requestedSeconds)) return;
 
-            // Keep the smoke launch above the surface until thrust lifts off.
             ConstrainToSurface();
-            double radius = rocket.Position.Length;
-            if (radius <= 0.0) throw new InvalidOperationException("Rocket reached a singular position.");
+            int steps = TimeController.SubstepsFor(requestedSeconds, 0.05);
+            double step = requestedSeconds / steps;
+            DoubleVector3 thrustDirection = rocket.Position.Normalized;
 
-            DoubleVector3 gravity = rocket.Position *
-                (-OrbitalGame.EarthGravitationalParameter / (radius * radius * radius));
-            rocket.Advance(deltaTime, gravity, rocket.Position.Normalized, 0.05);
-            ConstrainToSurface();
+            for (int i = 0; i < steps; i++)
+            {
+                rocket.Advance(step, environment, thrustDirection, rocket.BallisticCoefficient, step);
+                ConstrainToSurface();
+            }
             orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
         }
 
         private void ConstrainToSurface()
         {
             double radius = rocket.Position.Length;
-            if (radius >= OrbitalGame.EarthRadius) return;
+            if (radius >= environment.Radius) return;
 
             DoubleVector3 radial = radius > 0.000001
                 ? rocket.Position / radius
@@ -233,7 +252,9 @@ namespace OrbitalSimulator.Core
             DoubleVector3 velocity = rocket.Velocity;
             double radialSpeed = DoubleVector3.Dot(velocity, radial);
             if (radialSpeed < 0.0) velocity -= radial * radialSpeed;
-            rocket.SetKinematics(radial * OrbitalGame.EarthRadius, velocity);
+            // A 1 mm clearance keeps radial * radius from rounding to just below
+            // the reference radius in double precision.
+            rocket.SetKinematics(radial * (environment.Radius + 0.001), velocity);
         }
 
         private void SyncVisuals()
@@ -325,21 +346,75 @@ namespace OrbitalSimulator.Core
         private static Vector3 ToFloat(DoubleVector3 value)
             => new Vector3((float)value.X, (float)value.Y, (float)value.Z);
 
+        private bool TryGetElements(out OrbitalElements elements)
+        {
+            elements = default;
+            DoubleVector3 velocity = rocket.Velocity;
+            DoubleVector3 angularMomentum = DoubleVector3.Cross(rocket.Position, velocity);
+            if (velocity.LengthSquared <= 0.0 || angularMomentum.Length <= 1e-6)
+                return false;
+
+            try
+            {
+                elements = OrbitalElements.FromState(
+                    rocket.Position, velocity, environment.GravitationalParameter);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private static string FormatDistance(double metres)
+        {
+            if (double.IsNaN(metres)) return "N/A";
+            if (double.IsInfinity(metres)) return "ESCAPE";
+            return Math.Abs(metres) >= 1000.0
+                ? $"{metres / 1000.0:F1} km"
+                : $"{metres:F0} m";
+        }
+
         private void OnGUI()
         {
             if (!initialized || session == null || rocket == null) return;
 
-            GUI.Box(new Rect(10.0f, 10.0f, 440.0f, 190.0f), string.Empty);
+            double altitude = environment.Altitude(rocket.Position);
+            double density = environment.DensityAt(rocket.Position);
+            float warp = orbitalGame.WarpController != null
+                ? orbitalGame.WarpController.CurrentScale
+                : 1.0f;
+            string orbitLine;
+            if (TryGetElements(out OrbitalElements elements))
+            {
+                double period = elements.OrbitalPeriod(environment.GravitationalParameter);
+                string periodText = double.IsInfinity(period)
+                    ? "ESCAPE"
+                    : (period / 60.0).ToString("F1") + " min";
+                orbitLine = $"APO: {FormatDistance(elements.ApoapsisAltitude(environment.Radius))}  " +
+                    $"PERI: {FormatDistance(elements.PeriapsisAltitude(environment.Radius))}  " +
+                    $"e: {elements.Eccentricity:F3}  T: {periodText}";
+            }
+            else
+            {
+                orbitLine = "ORBIT: sub-orbital / non-Keplerian state";
+            }
+
+            GUI.Box(new Rect(10.0f, 10.0f, 560.0f, 250.0f), string.Empty);
             string status =
-                $"MODE: {session.Mode}\n" +
-                $"THROTTLE: {rocket.Throttle:P0}  ENGINE: {(rocket.EngineOn ? "ON" : "OFF")}\n" +
-                $"FUEL: {rocket.FuelKg:F0} kg  STAGES: {rocket.StagesRemaining}\n" +
-                $"SPEED: {rocket.Velocity.Length:F1} m/s  ALT: {rocket.Position.Length - OrbitalGame.EarthRadius:F0} m\n" +
+                $"MODE: {session.Mode}  WARP: x{warp:F0}\n" +
+                $"THROTTLE: {rocket.Throttle:P0}  ENGINE: {(rocket.EngineOn ? "ON" : "OFF")}  " +
+                $"TWR: {rocket.ThrustToWeightRatio(environment):F2}\n" +
+                $"MASS: {rocket.TotalMassKg:F0} kg  FUEL: {rocket.FuelKg:F0} kg  " +
+                $"DV LEFT: {rocket.DeltaVRemaining:F0} m/s  STAGES: {rocket.StagesRemaining}\n" +
+                $"SPEED: {rocket.Velocity.Length:F1} m/s  ALT: {altitude:F0} m  " +
+                $"AIR DENSITY: {density:E2} kg/m3\n" +
+                orbitLine + "\n" +
                 $"EVA OFFSET: {session.EvaOffset.Length:F1} m  DOCK: {(session.CanDock ? "YES" : "NO")}";
-            GUI.Label(new Rect(20.0f, 20.0f, 420.0f, 170.0f), status);
+            GUI.Label(new Rect(20.0f, 20.0f, 540.0f, 230.0f), status);
             GUI.Label(
-                new Rect(10.0f, 210.0f, 900.0f, 70.0f),
-                "W/S throttle | SPACE engine | T stage | F cockpit/exterior | E EVA/dock | R reset\n" +
+                new Rect(10.0f, 270.0f, 960.0f, 70.0f),
+                "W/S throttle | SPACE engine | T stage | F cockpit/exterior | E EVA/dock | R reset | ,/. warp\n" +
                 "EVA: WASD local move | SPACE/Q up/down | E dock when close");
         }
 
