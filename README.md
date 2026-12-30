@@ -14,6 +14,7 @@
 > состояние ракеты удерживается; detailed modular/PBR assets и один раз HDRP
 > Wizard в Editor остаются pending. Отчёт: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
+> Полное руководство для передачи проекта: [Docs/GameManual.md](Docs/GameManual.md).
 
 ## Стек
 
