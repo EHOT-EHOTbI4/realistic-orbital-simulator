@@ -50,5 +50,44 @@ namespace OrbitalSimulator.Tests.PlayMode
 
             yield return null;
         }
+
+        [UnityTest]
+        public IEnumerator RocketGameplay_WarpBudgetRunsPhysicsWithoutScalingUnityClock()
+        {
+            var host = new GameObject("Rocket gameplay warp test");
+            RocketGameplay gameplay = null;
+            try
+            {
+                gameplay = host.AddComponent<RocketGameplay>();
+                yield return null;
+
+                TimeController warp = gameplay.GetComponent<OrbitalGame>().WarpController;
+                Assert.That(warp, Is.Not.Null);
+                warp.SetWarp(50f);
+
+                Assert.That(Time.timeScale, Is.EqualTo(1.0f).Within(1e-6));
+                Assert.That(warp.FrameSimulationSeconds(0.016), Is.EqualTo(0.8).Within(1e-6));
+                Assert.That(gameplay.Environment.GravitationalParameter,
+                    Is.EqualTo(FlightEnvironment.Earth.GravitationalParameter));
+
+                gameplay.Rocket.SetThrottle(1.0);
+                gameplay.Rocket.ToggleEngine();
+                double before = gameplay.Rocket.Position.Length;
+                gameplay.AdvanceSimulation(10.0);
+                Assert.That(gameplay.Rocket.Position.Length, Is.GreaterThan(before));
+            }
+            finally
+            {
+                Time.timeScale = 1.0f;
+                if (gameplay != null && gameplay.AstronautVisual != null)
+                    Object.DestroyImmediate(gameplay.AstronautVisual.gameObject);
+                OrbitalGame orbital = host.GetComponent<OrbitalGame>();
+                if (orbital != null && orbital.VesselVisual != null)
+                    Object.DestroyImmediate(orbital.VesselVisual.gameObject);
+                Object.DestroyImmediate(host);
+            }
+
+            yield return null;
+        }
     }
 }

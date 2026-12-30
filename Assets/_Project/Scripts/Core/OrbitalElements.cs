@@ -42,10 +42,20 @@ namespace OrbitalSimulator.Core
         public double OrbitalPeriod(double mu)
         {
             if (mu <= 0.0) throw new ArgumentOutOfRangeException(nameof(mu));
-            if (Eccentricity >= 1.0) return double.PositiveInfinity;
-            if (SemiMajorAxis <= 0.0) throw new ArgumentException("Bound orbits require a positive semi-major axis.");
+            if (Eccentricity >= 1.0 || SemiMajorAxis <= 0.0) return double.PositiveInfinity;
             return 2.0 * Math.PI * Math.Sqrt(SemiMajorAxis * SemiMajorAxis * SemiMajorAxis / mu);
         }
+
+        public double ApoapsisRadius
+            => Eccentricity >= 1.0 ? double.PositiveInfinity : SemiMajorAxis * (1.0 + Eccentricity);
+
+        public double PeriapsisRadius => SemiMajorAxis * (1.0 - Eccentricity);
+
+        public double ApoapsisAltitude(double centralBodyRadius)
+            => ApoapsisRadius - centralBodyRadius;
+
+        public double PeriapsisAltitude(double centralBodyRadius)
+            => PeriapsisRadius - centralBodyRadius;
 
         public DoubleVector3 PositionAtTrueAnomaly(double anomaly)
         {

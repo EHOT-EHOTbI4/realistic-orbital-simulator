@@ -48,16 +48,11 @@ namespace OrbitalSimulator.Core
 
             try
             {
-                // TimeController owns Time.timeScale, so Time.deltaTime already
-                // includes the selected warp. The model bounds each integration step.
-                if (AutomaticSimulation)
+                // Warp is applied to the physics clock with a bounded substep
+                // budget; Time.timeScale stays at 1 so UI and input are unaffected.
+                if (AutomaticSimulation && timeController != null)
                 {
-                    model.Advance(
-                        Time.deltaTime,
-                        ValidMaximumStep(),
-                        referenceDensity,
-                        scaleHeight,
-                        ballisticCoefficient);
+                    AdvanceModel(timeController.FrameSimulationSeconds(Time.unscaledDeltaTime));
                 }
                 SyncVisual();
             }
@@ -72,12 +67,7 @@ namespace OrbitalSimulator.Core
         public void AdvanceSimulation(double seconds)
         {
             EnsureInitialized();
-            model.Advance(
-                seconds,
-                ValidMaximumStep(),
-                referenceDensity,
-                scaleHeight,
-                ballisticCoefficient);
+            AdvanceModel(seconds);
             SyncVisual();
         }
 
@@ -139,7 +129,7 @@ namespace OrbitalSimulator.Core
             // Establish the double-precision origin before the first float sync.
             floatingOrigin.ShiftOrigin(model.VesselState.Position);
             timeController.SetWarp(1.0f);
-            Time.timeScale = timeController.CurrentScale;
+            Time.timeScale = 1.0f;
             SyncVisual();
         }
 
@@ -158,6 +148,18 @@ namespace OrbitalSimulator.Core
                 visualCollider.enabled = false;
 
             vesselVisual = visual.transform;
+        }
+
+        private void AdvanceModel(double seconds)
+        {
+            if (seconds <= 0.0) return;
+
+            bool useDrag = referenceDensity > 0.0 && ballisticCoefficient > 0.0;
+            double budget = useDrag ? TimeController.MaximumSubstepsPerFrame : 200.0;
+            double minimumStep = useDrag ? 0.05 : Math.Min(1.0, ValidMaximumStep());
+            double step = Math.Max(seconds / budget, minimumStep);
+
+            model.Advance(seconds, step, referenceDensity, scaleHeight, ballisticCoefficient);
         }
 
         private double ValidMaximumStep()

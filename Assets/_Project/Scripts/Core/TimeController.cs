@@ -4,11 +4,10 @@ using UnityEngine;
 namespace OrbitalSimulator.Core
 {
     /// <summary>
-    /// Time-warp controller (Stage 2 foundation).
-    /// NOTE: simply scaling Time.timeScale is NOT enough at high warp for
-    /// orbital physics - the integrator must substep. This component owns
-    /// the warp ladder and the effective scale so physics code can query a
-    /// single source of truth; substepping arrives with Stage 2 physics.
+    /// Time-warp ladder and per-frame simulation budget.
+    /// Time.timeScale is intentionally NOT modified: warping must advance the
+    /// double-precision physics with bounded substeps, not scale the render
+    /// clock (which would destabilise UI, input and the integrator).
     /// </summary>
     public sealed class TimeController : MonoBehaviour
     {
@@ -17,12 +16,36 @@ namespace OrbitalSimulator.Core
             1f, 5f, 10f, 50f, 100f, 1000f, 10000f, 100000f
         };
 
+        public const int MaximumSubstepsPerFrame = 400;
+        public const double MaximumUnscaledDelta = 0.25;
+
         private int warpIndex;
 
         public float CurrentScale => WarpLadder[warpIndex];
         public bool IsWarped => warpIndex > 0;
 
         public event Action<float> WarpChanged;
+
+        /// <summary>Requested simulated seconds for this frame, before substep budgeting.</summary>
+        public double FrameSimulationSeconds(double unscaledDelta)
+        {
+            if (double.IsNaN(unscaledDelta) || double.IsInfinity(unscaledDelta) || unscaledDelta <= 0.0)
+                return 0.0;
+            double bounded = Math.Min(unscaledDelta, MaximumUnscaledDelta);
+            return bounded * CurrentScale;
+        }
+
+        /// <summary>
+        /// Number of integration substeps for a requested duration, capped by
+        /// <see cref="MaximumSubstepsPerFrame"/>. The caller uses the cap to
+        /// derive a stable effective step instead of silently dropping time.
+        /// </summary>
+        public static int SubstepsFor(double duration, double maximumStep)
+        {
+            if (duration <= 0.0 || maximumStep <= 0.0) return 1;
+            int requested = (int)Math.Ceiling(duration / maximumStep);
+            return Math.Max(1, Math.Min(MaximumSubstepsPerFrame, requested));
+        }
 
         public void SetWarp(float scale)
         {
@@ -49,10 +72,7 @@ namespace OrbitalSimulator.Core
             if (index == warpIndex)
                 return;
             warpIndex = index;
-            Time.timeScale = CurrentScale;
             WarpChanged?.Invoke(CurrentScale);
         }
-
-        private void OnDisable() => Time.timeScale = 1f;
     }
 }

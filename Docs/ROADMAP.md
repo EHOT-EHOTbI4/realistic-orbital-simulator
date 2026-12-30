@@ -39,8 +39,13 @@ and neutral engineering part names. No third-party trademarks.
 - [x] Playable gameplay smoke increment: interior/exterior camera modes, local
       EVA/undocking/docking, throttle/engine/staging, simple HUD and tests
       (CI run `52440079828`). EVA remains rocket-local and holds rocket state.
-- [ ] Full vessel state, player controls, high-warp substep budgeting and
-      camera-relative rendering verification.
+- [x] `FlightEnvironment` (Earth/Moon/Mars gravity, rotating exponential
+      atmosphere), RK4 powered ascent/drag integration in `RocketFlightState`,
+      warp decoupled from `Time.timeScale` with bounded substep budgeting,
+      apoapsis/periapsis helpers and analytic `TrajectoryPrediction`; physics
+      telemetry in the LaunchScene HUD (verification pending CI run).
+- [ ] Full vessel state, player controls, high-warp substep budgeting for
+      N-body/planetary scenes and camera-relative rendering verification.
 
 ## Stage 3 — Models and PBR textures
 
