@@ -256,7 +256,7 @@ namespace OrbitalSimulator.Core
                 state.Position + derivative.Position * step,
                 state.Velocity + derivative.Velocity * step);
 
-        private readonly struct DynamicsParameters
+        private struct DynamicsParameters
         {
             public FlightEnvironment Environment;
             public bool HasEnvironment;
