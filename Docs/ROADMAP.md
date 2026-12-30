@@ -43,7 +43,8 @@ and neutral engineering part names. No third-party trademarks.
       atmosphere), RK4 powered ascent/drag integration in `RocketFlightState`,
       warp decoupled from `Time.timeScale` with bounded substep budgeting,
       apoapsis/periapsis helpers and analytic `TrajectoryPrediction`; physics
-      telemetry in the LaunchScene HUD (verification pending CI run).
+      telemetry in the LaunchScene HUD (verified: main `387ca7b`, CI run
+      `52670672982`, EditMode 32/32, PlayMode 5/5, Windows build).
 - [ ] Full vessel state, player controls, high-warp substep budgeting for
       N-body/planetary scenes and camera-relative rendering verification.
 
