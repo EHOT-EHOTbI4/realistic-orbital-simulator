@@ -66,6 +66,8 @@ namespace OrbitalSimulator.Core
         public double IgnitionSpoolSeconds { get; }
         public double ThrottleResponsePerSecond { get; }
 
+        private double ignitionElapsedSeconds;
+
         public bool IsIgnited { get; private set; }
         public double Throttle { get; private set; }
         public double EffectiveThrottle { get; private set; }
@@ -118,14 +120,18 @@ namespace OrbitalSimulator.Core
             }
         }
 
-        /// <summary>Local-frame unit direction of thrust after gimbal deflection.</summary>
+        /// <summary>Local-frame unit direction of thrust after gimbal deflection.
+        /// Sign convention: a positive pitch command deflects the thrust vector
+        /// from +Y toward +X and a positive yaw command toward -Z, so that for
+        /// an engine mounted behind the centre of mass (r along -Y) the torque
+        /// tau = r x F aligns with the +Z pitch and +X yaw control axes used by
+        /// <see cref="RocketAttitudeController"/>.</summary>
         public DoubleVector3 LocalThrustDirection()
         {
-            // Deflection about local Z (pitch) and local X (yaw).
             DoubleQuaternion gimbal = DoubleQuaternion.FromAxisAngle(
-                new DoubleVector3(0.0, 0.0, 1.0), GimbalPitch) *
+                new DoubleVector3(0.0, 0.0, 1.0), -GimbalPitch) *
                 DoubleQuaternion.FromAxisAngle(
-                    new DoubleVector3(1.0, 0.0, 0.0), GimbalYaw);
+                    new DoubleVector3(1.0, 0.0, 0.0), -GimbalYaw);
             return gimbal.Rotate(new DoubleVector3(0.0, 1.0, 0.0));
         }
 

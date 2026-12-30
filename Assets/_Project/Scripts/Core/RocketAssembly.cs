@@ -17,6 +17,7 @@ namespace OrbitalSimulator.Core
 
         private readonly List<RocketPart> parts = new List<RocketPart>();
         private readonly List<EngineModel> engines = new List<EngineModel>();
+        private bool hasCorePart;
 
         public RocketAssembly(DoubleQuaternion orientation = default)
         {
@@ -50,7 +51,10 @@ namespace OrbitalSimulator.Core
         public double ReactionWheelTorqueNm { get; private set; }
 
         public int LowestAttachNode { get; private set; } = CoreNode;
-        public bool HasDetachableStage => LowestAttachNode != CoreNode;
+        /// <summary>True only while a core remains above a detachable node.
+        /// A jettisoned stage contains a single node group and no core part,
+        /// so it correctly reports false.</summary>
+        public bool HasDetachableStage => hasCorePart && LowestAttachNode != CoreNode;
 
         public double DeltaVRemaining
         {
@@ -265,8 +269,8 @@ namespace OrbitalSimulator.Core
         /// </summary>
         public RocketAssembly SeparateStage(DoubleVector3 separationImpulseN)
         {
-            if (!ValidateConnections()) throw new InvalidOperationException("Rocket assembly connections are invalid.");
             if (!HasDetachableStage) return null;
+            if (!ValidateConnections()) throw new InvalidOperationException("Rocket assembly connections are invalid.");
 
             int node = LowestAttachNode;
             var jettisonedParts = new List<RocketPart>();
@@ -279,9 +283,9 @@ namespace OrbitalSimulator.Core
                 parts.Remove(part);
                 engines.Remove(part.Engine);
                 if (GimballedEngine == part.Engine) GimballedEngine = null;
+                // The jettisoned stage keeps its current propellant state;
+                // separation must not create or destroy mass.
                 stage.AddPart(part);
-                part.PropellantKg = part.PropellantCapacityKg;
-                if (part.Engine != null) part.Engine.Refuel(part.Engine.PropellantCapacityKg);
             }
             stage.Attitude.SetState(Attitude.Orientation, Attitude.AngularVelocity);
             stage.SetEngineCommands(false, 0.0);
@@ -321,15 +325,18 @@ namespace OrbitalSimulator.Core
             double dry = 0.0;
             double propellant = 0.0;
             int lowest = CoreNode;
+            bool core = false;
             foreach (RocketPart part in parts)
             {
                 dry += part.DryMassKg;
                 propellant += part.PropellantKg;
+                if (part.AttachNode == CoreNode) core = true;
                 if (part.AttachNode < lowest) lowest = part.AttachNode;
             }
             DryMassKg = dry;
             TotalPropellantKg = propellant;
             LowestAttachNode = lowest;
+            hasCorePart = core;
 
             double totalMass = TotalMassKg;
             DoubleVector3 weighted = DoubleVector3.Zero;
@@ -379,7 +386,7 @@ namespace OrbitalSimulator.Core
                 "Booster Engine", RocketPartType.LiquidEngine, 900.0, 0.0, 0,
                 new DoubleVector3(0.0, -17.0, 0.0),
                 engine: new EngineModel("Main Liquid Engine", EngineType.Liquid,
-                    900_000.0, 300.0, 900.0, 0.0, 6.0, new DoubleVector3(0.0, -17.0, 0.0),
+                    900_000.0, 300.0, 900.0, 9_000.0, 6.0, new DoubleVector3(0.0, -17.0, 0.0),
                     0.2, 4.0),
                 sizeMeters: new DoubleVector3(1.4, 2.5, 1.4)));
             assembly.AddPart(new RocketPart(

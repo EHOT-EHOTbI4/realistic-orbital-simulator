@@ -124,7 +124,7 @@ namespace OrbitalSimulator.Core
         {
             DoubleQuaternion delta = target * Conjugate;
             if (delta.W < 0.0)
-                delta = new DoubleQuaternion(-delta.X, -delta.Y, -delta.Z, -delta.W);
+                delta = FromComponents(-delta.X, -delta.Y, -delta.Z, -delta.W);
 
             DoubleVector3 axis = new DoubleVector3(delta.X, delta.Y, delta.Z);
             double sine = axis.Length;

@@ -147,7 +147,8 @@ namespace OrbitalSimulator.Tests.EditMode
             engine.SetGimbal(0.1, 0.0);
             DoubleVector3 direction = engine.LocalThrustDirection();
             Assert.That(direction.X, Is.GreaterThan(0.0));
-            DoubleVector3 torque = -DoubleVector3.Cross(
+            // Physical torque on the vehicle about its centre of mass: tau = r x F.
+            DoubleVector3 torque = DoubleVector3.Cross(
                 engine.PositionLocal, direction * engine.MaxThrustN);
             Assert.That(torque.Z, Is.GreaterThan(0.0));
         }
