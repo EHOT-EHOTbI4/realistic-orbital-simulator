@@ -574,8 +574,8 @@ namespace OrbitalSimulator.Tests.EditMode
             AssertVector(momentumAfter, momentumBefore, 1e-3);
             // The jettisoned stage keeps its burned propellant state — no refill.
             Assert.That(boosterTank.PropellantKg, Is.EqualTo(boosterPropellantBefore).Within(1e-9));
-            Assert.That(stage.Assembly.Parts, Does.Contain(boosterTank));
-            Assert.That(rocket.Assembly.Parts, Does.Not.Contain(boosterTank));
+            Assert.That(ContainsPart(stage.Assembly.Parts, boosterTank), Is.True);
+            Assert.That(ContainsPart(rocket.Assembly.Parts, boosterTank), Is.False);
             Assert.That(rocket.Assembly.MaxThrustCapabilityN, Is.EqualTo(220_000.0).Within(1e-6));
             Assert.That(stage.Assembly.MaxThrustCapabilityN, Is.EqualTo(900_000.0).Within(1e-6));
             Assert.That(rocket.Assembly.AnyEngineIgnited, Is.False);
@@ -614,6 +614,13 @@ namespace OrbitalSimulator.Tests.EditMode
                 RocketAssembly.CoreNode, new DoubleVector3(0.0, -2.0, 0.0),
                 engine: engine2, sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
             return assembly;
+        }
+
+        private static bool ContainsPart(System.Collections.Generic.IReadOnlyList<RocketPart> parts, RocketPart target)
+        {
+            foreach (RocketPart part in parts)
+                if (object.ReferenceEquals(part, target)) return true;
+            return false;
         }
 
         private static void AssertVector(DoubleVector3 actual, DoubleVector3 expected, double tolerance)
