@@ -5,14 +5,17 @@
 только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
 инженерные обозначения деталей.
 
-> Статус: **Stage 1 CI skeleton + Stage 2 orbital smoke foundation + playable
-> gameplay smoke increment**. Run `52440079828` прошёл static validation,
-> EditMode (`22/22`), PlayMode (`4/4`) и StandaloneWindows64 build для коммита
-> `5ec1053`. LaunchScene bootstrap создаёт orbital vessel, follow camera и
-> простой gameplay loop: cockpit/exterior, локальный EVA/docking, throttle,
-> engine, staging и HUD. Это ещё не полный играбельный симулятор: во время EVA
-> состояние ракеты удерживается; detailed modular/PBR assets и один раз HDRP
-> Wizard в Editor остаются pending. Отчёт: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
+> Статус: **Stage 1 Foundation + Stage 2 orbital physics foundation**.
+> Main `387ca7b` прошёл CI run `52670672982`: static validation, EditMode
+> (`32/32`), PlayMode (`5/5`) и StandaloneWindows64 build. Физика взлёта
+> интегрируется RK4 в `FlightEnvironment` (гравитация, вращающаяся атмосфера,
+> сопротивление, расход топлива), time warp не масштабирует `Time.timeScale`,
+> а лимитируется бюджетом подшагов; HUD показывает реальные орбитальные и
+> ракетные параметры. Это ещё не полный симулятор: EVA по-прежнему замораживает
+> ракету, ступени не разделяются физически, нет планет, PBR-ассетов и
+> однократного HDRP Wizard в Editor. Отчёты: [Docs/AuditReport.md](Docs/AuditReport.md),
+> [Docs/Phase1FoundationReport.md](Docs/Phase1FoundationReport.md),
+> [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 > Полное руководство для передачи проекта: [Docs/GameManual.md](Docs/GameManual.md).
 
@@ -23,9 +26,11 @@
 - Целевая платформа CI: `StandaloneWindows64`; backend — Mono.
 - Double-precision орбитальная математика (`DoubleVector3`), Floating Origin,
   two-body propagation, Keplerian elements, drag/RK4 и N-body foundations;
-  `OrbitalFlightModel` + `OrbitalGame` дают LaunchScene orbital smoke loop;
-  простые игровые controls доступны, full mission controls/high-warp integration
-  ещё pending.
+  `FlightEnvironment` + `RocketFlightState` (RK4, гравитация, вращающаяся
+  атмосфера, расход топлива, Δv/TWR), `TimeController` с бюджетом подшагов,
+  `TrajectoryPrediction` и физическая телеметрия в LaunchScene.
+  Полноценное управление ориентацией, manoeuvre nodes и EVA в инерциальной
+  системе отсчёта ещё pending.
 - Input System backend явно включён через `activeInputHandler: 1`.
 - Git LFS для моделей, текстур и аудио.
 - GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
@@ -69,6 +74,7 @@ Docs/ROADMAP.md
 
 - `W` / `S` — throttle вверх/вниз; `Space` — engine; `T` — staging.
 - `F` — cockpit/exterior; `E` — undock/EVA и docking рядом с ракетой.
+- `,` / `.` — уменьшить/увеличить time warp (физика с бюджетом подшагов).
 - В EVA `WASD` движут astronaut в локальных осях ракеты, `Space` / `Q` — up/down.
 - `R` — сброс smoke flight.
 
