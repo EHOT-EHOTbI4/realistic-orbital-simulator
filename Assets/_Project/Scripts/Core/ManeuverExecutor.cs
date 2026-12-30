@@ -185,14 +185,23 @@ namespace OrbitalSimulator.Core
                 Status = ManeuverExecutionStatus.Steering;
             }
 
-            double remainingMagnitude = remainingInertialDeltaV.Length;
-            if (remainingMagnitude <= CompletionToleranceMetersPerSecond)
+            // Burn direction is fixed inertially at activation (requiredUnit).
+            // Chasing the residual vector would let small off-axis delivery
+            // rotate the target away from the nose and stall the burn in
+            // Steering; instead throttle/completion use the remaining
+            // delta-v projected onto the required direction, and any small
+            // perpendicular residual is reported via TotalAppliedDeltaV.
+            double projectedRemaining = DoubleVector3.Dot(remainingInertialDeltaV, requiredUnit);
+            if (remainingInertialDeltaV.Length <= CompletionToleranceMetersPerSecond ||
+                projectedRemaining <= CompletionToleranceMetersPerSecond)
             {
                 CompleteActiveNode();
                 return DoubleVector3.Zero;
             }
 
-            DoubleVector3 desired = remainingInertialDeltaV / remainingMagnitude;
+            DoubleVector3 desired = requiredUnit.LengthSquared > 0.0
+                ? requiredUnit
+                : remainingInertialDeltaV.Normalized;
 
             if (steeringSas != null)
             {
@@ -222,7 +231,7 @@ namespace OrbitalSimulator.Core
             Status = ManeuverExecutionStatus.Burning;
             double acceleration = capabilityThrust / Math.Max(1.0, assembly.TotalMassKg);
             double throttle = acceleration > 0.0
-                ? remainingMagnitude / (acceleration * ThrottleHorizonSeconds)
+                ? projectedRemaining / (acceleration * ThrottleHorizonSeconds)
                 : 0.0;
             targetThrottle = Math.Max(0.01, Math.Min(1.0, throttle));
             engineIgnited = true;
@@ -247,7 +256,8 @@ namespace OrbitalSimulator.Core
             remainingInertialDeltaV -= thrustDeltaV;
 
             double projectedRemaining = DoubleVector3.Dot(remainingInertialDeltaV, requiredUnit);
-            if (remainingInertialDeltaV.Length <= CompletionToleranceMetersPerSecond || projectedRemaining <= 0.0)
+            if (remainingInertialDeltaV.Length <= CompletionToleranceMetersPerSecond ||
+                projectedRemaining <= CompletionToleranceMetersPerSecond)
                 CompleteActiveNode();
         }
 
