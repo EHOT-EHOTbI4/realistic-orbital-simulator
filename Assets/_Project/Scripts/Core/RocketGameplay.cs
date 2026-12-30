@@ -1,13 +1,14 @@
 using System;
+using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace OrbitalSimulator.Core
 {
     /// <summary>
-    /// Playable smoke controls for the launch scene: cockpit/exterior modes,
-    /// physical thrust and staging under <see cref="FlightEnvironment"/>,
-    /// warp-aware substepping, plus a local EVA/docking loop.
+    /// Playable controls for the launch scene: physical rocket assembly,
+    /// attitude/SAS/gimbal control, staging, trajectory visualisation,
+    /// maneuver nodes, cockpit/exterior and local EVA/docking.
     /// </summary>
     [RequireComponent(typeof(OrbitalGame))]
     [DisallowMultipleComponent]
@@ -17,25 +18,33 @@ namespace OrbitalSimulator.Core
 
         [SerializeField] private bool allowEva = true;
         [SerializeField] private double launchAltitude = 100.0;
-        [SerializeField] private double dryMassKg = 10_000.0;
-        [SerializeField] private double fuelKg = 5_000.0;
-        [SerializeField] private double maxThrustN = 200_000.0;
-        [SerializeField] private double specificImpulseSeconds = 300.0;
-        [SerializeField] private double ballisticCoefficient = 0.00025;
         [SerializeField] private float evaAcceleration = 8.0f;
         [SerializeField] private Transform astronautVisual;
+        [SerializeField] private TrajectoryRenderer trajectoryRenderer;
 
         private OrbitalGame orbitalGame;
         private RocketFlightState rocket;
+        private RocketAssembly assembly;
+        private StageSeparationController separationController;
+        private ManeuverPlanner maneuverPlanner;
+        private ManeuverExecutor maneuverExecutor;
         private GameplaySession session;
         private FlightEnvironment environment;
         private bool initialized;
+        private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
+        private int sasModeIndex;
+        private StringBuilder hud = new StringBuilder(1024);
 
         public bool IsInitialized => initialized;
         public RocketFlightState Rocket => rocket;
+        public RocketAssembly Assembly => assembly;
         public GameplaySession Session => session;
         public Transform AstronautVisual => astronautVisual;
         public FlightEnvironment Environment => environment;
+        public StageSeparationController SeparationController => separationController;
+        public ManeuverPlanner ManeuverPlanner => maneuverPlanner;
+        public ManeuverExecutor ManeuverExecutor => maneuverExecutor;
+        public TrajectoryRenderer TrajectoryRenderer => trajectoryRenderer;
 
         private void Awake()
         {
@@ -68,12 +77,7 @@ namespace OrbitalSimulator.Core
         public bool Undock()
         {
             EnsureInitialized();
-            // The smoke increment permits local EVA from either rocket view.
-            // A serialized switch can disable it for mission-specific rules.
             if (!allowEva || !session.Undock(true)) return false;
-
-            // EVA is a local smoke mode: hold the rocket state while the astronaut
-            // moves relative to it. Full relative orbital EVA remains a later stage.
             rocket.Shutdown();
             rocket.SetThrottle(0.0);
             SyncVisuals();
@@ -88,7 +92,6 @@ namespace OrbitalSimulator.Core
             return true;
         }
 
-        /// <summary>Deterministic entry point for tests and future flight UI.</summary>
         public void AdvanceSimulation(double seconds)
         {
             EnsureInitialized();
@@ -98,21 +101,118 @@ namespace OrbitalSimulator.Core
             SyncVisuals();
         }
 
+        public bool SeparateStage()
+        {
+            EnsureInitialized();
+            DoubleVector3 impulse = assembly.Attitude.Forward * 8000.0;
+            SeparatedStage stage = separationController.Separate(rocket, impulse);
+            if (stage == null) return false;
+            SyncVisuals();
+            return true;
+        }
+
+        public void CycleSasMode(int direction = 1)
+        {
+            EnsureInitialized();
+            sasModeIndex = (sasModeIndex + direction + sasModes.Length) % sasModes.Length;
+            assembly.Sas.SetMode(sasModes[sasModeIndex]);
+            if (sasModes[sasModeIndex] == SASMode.HoldOrientation)
+                assembly.Sas.CaptureHold(assembly.Attitude.Orientation);
+        }
+
+        public void SetSasMode(SASMode mode)
+        {
+            EnsureInitialized();
+            assembly.Sas.SetMode(mode);
+            int index = Array.IndexOf(sasModes, mode);
+            if (index >= 0) sasModeIndex = index;
+        }
+
+        public void AddManeuverNode(double timeFromNow, double prograde, double normal, double radial)
+        {
+            EnsureInitialized();
+            if (!maneuverExecutor.IsExecuting)
+            {
+                // Rebase the plan onto the current state: drop already
+                // executed nodes, shift pending node times by the executor
+                // clock elapsed since the last reset (their times were
+                // relative to that older epoch), then start a fresh epoch
+                // now. Without the shift, pending nodes would be delayed by
+                // the elapsed time on every add.
+                int executed = maneuverExecutor.CompletedNodeCount + maneuverExecutor.FailedNodeCount;
+                double elapsed = maneuverExecutor.ElapsedTime;
+                var pending = new System.Collections.Generic.List<ManeuverNode>();
+                for (int i = executed; i < maneuverPlanner.Nodes.Count; i++)
+                {
+                    ManeuverNode node = maneuverPlanner.Nodes[i];
+                    double rebasedTime = Math.Max(0.0, node.TimeFromNow - elapsed);
+                    pending.Add(new ManeuverNode(rebasedTime, node.Prograde, node.Normal, node.Radial));
+                }
+                maneuverPlanner.Clear();
+                foreach (ManeuverNode node in pending)
+                    maneuverPlanner.AddNode(node);
+                maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
+                maneuverExecutor.Reset(
+                    new OrbitalState(rocket.Position, rocket.Velocity),
+                    environment.GravitationalParameter);
+            }
+            else
+            {
+                // A burn is in progress: keep the executor clock/reference
+                // state, and convert the delay-from-now into absolute
+                // executor-clock time so the queued node fires at the
+                // intended moment instead of at the old epoch.
+                double absoluteTime = maneuverExecutor.ElapsedTime + timeFromNow;
+                maneuverPlanner.AddNode(new ManeuverNode(absoluteTime, prograde, normal, radial));
+            }
+        }
+
         public void ResetGame()
         {
-            if (!initialized)
-            {
-                EnsureInitialized();
-                return;
-            }
-
-            rocket = CreateRocket();
-            session.Reset();
-            orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
-            if (orbitalGame.WarpController != null)
-                orbitalGame.WarpController.SetWarp(1.0f);
-            Time.timeScale = 1.0f;
+            EnsureInitialized();
+            InitializeVehicle();
             SyncVisuals();
+        }
+
+        private void InitializeVehicle()
+        {
+            environment = FlightEnvironment.Earth;
+            double altitude = launchAltitude >= 0.0 && !double.IsNaN(launchAltitude)
+                ? launchAltitude : 100.0;
+            DoubleVector3 surfacePosition = new DoubleVector3(environment.Radius + altitude, 0.0, 0.0);
+            // Initial inertial attitude: local +Y (thrust) radial outward (+X),
+            // local +Z north (+Z), local +X prograde east (+Y).
+            DoubleQuaternion initialOrientation = DoubleQuaternion.LookRotation(
+                new DoubleVector3(1.0, 0.0, 0.0),
+                new DoubleVector3(0.0, 0.0, 1.0));
+            assembly = RocketAssembly.CreateStarterVehicle(initialOrientation);
+            rocket = new RocketFlightState(
+                surfacePosition,
+                DoubleVector3.Zero,
+                assembly.DryMassKg,
+                assembly.TotalPropellantKg,
+                900_000.0,
+                300.0,
+                2,
+                assembly.BallisticCoefficient);
+            rocket.Assembly = assembly;
+            rocket.SetThrottle(0.0);
+            rocket.AttitudeControls = default;
+            rocket.Sas = assembly.Sas;
+            separationController = new StageSeparationController();
+            maneuverPlanner = new ManeuverPlanner();
+            maneuverExecutor = new ManeuverExecutor(maneuverPlanner);
+            maneuverExecutor.Reset(new OrbitalState(rocket.Position, rocket.Velocity),
+                environment.GravitationalParameter);
+            session = new GameplaySession();
+            sasModeIndex = 0;
+            if (orbitalGame != null)
+            {
+                orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
+                if (orbitalGame.WarpController != null)
+                    orbitalGame.WarpController.SetWarp(1.0f);
+            }
+            Time.timeScale = 1.0f;
         }
 
         private void EnsureInitialized()
@@ -125,28 +225,12 @@ namespace OrbitalSimulator.Core
             orbitalGame.AutomaticSimulation = false;
             orbitalGame.AutomaticCamera = false;
 
-            environment = FlightEnvironment.Earth;
-            rocket = CreateRocket();
-            session = new GameplaySession();
-            orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
+            InitializeVehicle();
             EnsureAstronaut();
+            if (trajectoryRenderer == null)
+                trajectoryRenderer = GetComponentInChildren<TrajectoryRenderer>(true);
             initialized = true;
             SyncVisuals();
-        }
-
-        private RocketFlightState CreateRocket()
-        {
-            double altitude = NonNegativeOr(launchAltitude, 100.0);
-            DoubleVector3 position = new DoubleVector3(environment.Radius + altitude, 0.0, 0.0);
-            return new RocketFlightState(
-                position,
-                DoubleVector3.Zero,
-                PositiveOr(dryMassKg, 10_000.0),
-                NonNegativeOr(fuelKg, 5_000.0),
-                PositiveOr(maxThrustN, 200_000.0),
-                PositiveOr(specificImpulseSeconds, 300.0),
-                2,
-                NonNegativeOr(ballisticCoefficient, 0.0));
         }
 
         private void EnsureAstronaut()
@@ -162,7 +246,6 @@ namespace OrbitalSimulator.Core
                 if (collider != null) collider.enabled = false;
                 astronautVisual = visual.transform;
             }
-
             astronautVisual.gameObject.SetActive(false);
             orbitalGame.OriginController.Register(astronautVisual);
         }
@@ -178,7 +261,6 @@ namespace OrbitalSimulator.Core
                 ResetGame();
                 return;
             }
-
             if (keyboard[Key.Comma].wasPressedThisFrame && orbitalGame.WarpController != null)
                 orbitalGame.WarpController.WarpDown();
             if (keyboard[Key.Period].wasPressedThisFrame && orbitalGame.WarpController != null)
@@ -187,29 +269,52 @@ namespace OrbitalSimulator.Core
             if (session.Mode == GameplayMode.Eva)
             {
                 if (keyboard[Key.E].wasPressedThisFrame) Dock();
-                DoubleVector3 acceleration = ReadEvaAcceleration();
-                session.MoveEva(acceleration, controlDelta);
+                session.MoveEva(ReadEvaAcceleration(), controlDelta);
                 return;
             }
+
+            AttitudeControls controls = rocket.AttitudeControls;
+            if (keyboard[Key.I].isPressed) controls.Pitch -= controlDelta * 1.5;
+            if (keyboard[Key.K].isPressed) controls.Pitch += controlDelta * 1.5;
+            if (keyboard[Key.J].isPressed) controls.Yaw -= controlDelta * 1.5;
+            if (keyboard[Key.L].isPressed) controls.Yaw += controlDelta * 1.5;
+            if (keyboard[Key.U].isPressed) controls.Roll -= controlDelta * 1.5;
+            if (keyboard[Key.O].isPressed) controls.Roll += controlDelta * 1.5;
+            controls.Pitch = Math.Max(-1.0, Math.Min(1.0, controls.Pitch));
+            controls.Yaw = Math.Max(-1.0, Math.Min(1.0, controls.Yaw));
+            controls.Roll = Math.Max(-1.0, Math.Min(1.0, controls.Roll));
+            if (keyboard[Key.B].wasPressedThisFrame)
+            {
+                controls.Pitch = 0.0;
+                controls.Yaw = 0.0;
+                controls.Roll = 0.0;
+            }
+            controls.GimbalPitch = controls.Pitch * (assembly.GimballedEngine != null
+                ? assembly.GimballedEngine.GimbalRangeRadians : 0.0);
+            controls.GimbalYaw = controls.Yaw * (assembly.GimballedEngine != null
+                ? assembly.GimballedEngine.GimbalRangeRadians : 0.0);
+            rocket.AttitudeControls = controls;
 
             if (keyboard[Key.W].isPressed)
                 rocket.SetThrottle(rocket.Throttle + controlDelta * 0.5);
             if (keyboard[Key.S].isPressed)
                 rocket.SetThrottle(rocket.Throttle - controlDelta * 0.5);
             if (keyboard[Key.Space].wasPressedThisFrame) rocket.ToggleEngine();
-            if (keyboard[Key.T].wasPressedThisFrame) rocket.Stage();
+            if (keyboard[Key.T].wasPressedThisFrame) SeparateStage();
+            if (keyboard[Key.V].wasPressedThisFrame) CycleSasMode();
             if (keyboard[Key.F].wasPressedThisFrame) session.ToggleInteriorExterior();
             if (keyboard[Key.E].wasPressedThisFrame) Undock();
+            if (keyboard[Key.G].wasPressedThisFrame)
+            {
+                AddManeuverNode(60.0, 100.0, 0.0, 0.0);
+            }
         }
 
         private DoubleVector3 ReadEvaAcceleration()
         {
             if (orbitalGame.VesselVisual == null) return DoubleVector3.Zero;
-
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return DoubleVector3.Zero;
-
-            // GameplaySession stores EVA coordinates in the rocket's local frame.
             Vector3 direction = Vector3.zero;
             if (keyboard[Key.W].isPressed) direction += Vector3.forward;
             if (keyboard[Key.S].isPressed) direction -= Vector3.forward;
@@ -218,9 +323,7 @@ namespace OrbitalSimulator.Core
             if (keyboard[Key.Space].isPressed) direction += Vector3.up;
             if (keyboard[Key.Q].isPressed) direction -= Vector3.up;
             if (direction.sqrMagnitude <= 0.001f) return DoubleVector3.Zero;
-
-            float acceleration = Mathf.Max(0.1f, evaAcceleration);
-            return DoubleVector3.FromVector3(direction.normalized) * acceleration;
+            return DoubleVector3.FromVector3(direction.normalized) * Mathf.Max(0.1f, evaAcceleration);
         }
 
         private void AdvanceRocket(double requestedSeconds)
@@ -231,29 +334,74 @@ namespace OrbitalSimulator.Core
             ConstrainToSurface();
             int steps = TimeController.SubstepsFor(requestedSeconds, 0.05);
             double step = requestedSeconds / steps;
-            DoubleVector3 thrustDirection = rocket.Position.Normalized;
 
+            bool maneuverEngaged = false;
             for (int i = 0; i < steps; i++)
             {
-                rocket.Advance(step, environment, thrustDirection, rocket.BallisticCoefficient, step);
+                // The executor decides steering/ignition/throttle for this
+                // substep; while a node is engaged it owns the engine command
+                // and manual attitude controls are zeroed.
+                DoubleVector3 desiredDirection = maneuverExecutor.Update(
+                    new OrbitalState(rocket.Position, rocket.Velocity),
+                    rocket,
+                    environment,
+                    step,
+                    out bool engineIgnited,
+                    out double targetThrottle);
+                _ = desiredDirection;
+                bool maneuverControl = maneuverEngaged || maneuverExecutor.IsExecuting || engineIgnited;
+                if (maneuverControl)
+                {
+                    maneuverEngaged = true;
+                    rocket.AttitudeControls = default;
+                    ApplyManeuverEngineCommand(engineIgnited, targetThrottle);
+                }
+
+                rocket.AdvanceCoupled(environment, step);
+                // Only thrust delta-v delivered by the integrator counts
+                // toward the maneuver (gravity/drag excluded).
+                maneuverExecutor.RecordAppliedDeltaV(rocket.LastThrustDeltaV);
+                maneuverExecutor.AdvanceClock(step);
+
+                if (maneuverEngaged && !maneuverExecutor.IsExecuting)
+                {
+                    rocket.Shutdown();
+                    rocket.SetThrottle(0.0);
+                    maneuverEngaged = false;
+                }
+                separationController.AdvanceStages(environment, step, 0.05);
                 ConstrainToSurface();
             }
             orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
+        }
+
+        private void ApplyManeuverEngineCommand(bool ignited, double throttle)
+        {
+            double clampedThrottle = Math.Max(0.0, Math.Min(1.0, throttle));
+            rocket.SetThrottle(clampedThrottle);
+            if (ignited)
+            {
+                if (!rocket.EngineOn)
+                    rocket.ToggleEngine();
+                else
+                    assembly.SetEngineCommands(true, clampedThrottle);
+            }
+            else if (rocket.EngineOn)
+            {
+                rocket.Shutdown();
+            }
         }
 
         private void ConstrainToSurface()
         {
             double radius = rocket.Position.Length;
             if (radius >= environment.Radius) return;
-
             DoubleVector3 radial = radius > 0.000001
                 ? rocket.Position / radius
                 : new DoubleVector3(1.0, 0.0, 0.0);
             DoubleVector3 velocity = rocket.Velocity;
             double radialSpeed = DoubleVector3.Dot(velocity, radial);
             if (radialSpeed < 0.0) velocity -= radial * radialSpeed;
-            // A 1 mm clearance keeps radial * radius from rounding to just below
-            // the reference radius in double precision.
             rocket.SetKinematics(radial * (environment.Radius + 0.001), velocity);
         }
 
@@ -261,48 +409,28 @@ namespace OrbitalSimulator.Core
         {
             if (!initialized || orbitalGame == null || orbitalGame.VesselVisual == null) return;
 
-            SyncRocketOrientation();
+            Transform vessel = orbitalGame.VesselVisual;
+            vessel.rotation = assembly.Attitude.Orientation.ToUnity();
             bool eva = session.Mode == GameplayMode.Eva;
             if (astronautVisual != null)
             {
                 astronautVisual.gameObject.SetActive(eva);
                 if (eva)
                 {
-                    Transform rocketTransform = orbitalGame.VesselVisual;
-                    Vector3 localOffset = ToFloat(session.EvaOffset);
-                    astronautVisual.position = rocketTransform.position +
-                        rocketTransform.TransformDirection(localOffset);
+                    Vector3 localOffset = new Vector3(
+                        (float)session.EvaOffset.X, (float)session.EvaOffset.Y, (float)session.EvaOffset.Z);
+                    astronautVisual.position = vessel.position + vessel.TransformDirection(localOffset);
                 }
             }
+            if (trajectoryRenderer != null)
+            {
+                trajectoryRenderer.Render(
+                    new OrbitalState(rocket.Position, rocket.Velocity),
+                    environment,
+                    orbitalGame.OriginController,
+                    maneuverPlanner);
+            }
             SyncCamera();
-        }
-
-        private void SyncRocketOrientation()
-        {
-            Transform vessel = orbitalGame.VesselVisual;
-            DoubleVector3 radial = rocket.Position.Normalized;
-            if (radial.LengthSquared <= 0.0) return;
-
-            // Capsule local up points away from Earth; local forward follows the
-            // tangential velocity, with a stable fallback for a vertical launch.
-            DoubleVector3 tangent = rocket.Velocity -
-                radial * DoubleVector3.Dot(rocket.Velocity, radial);
-            if (tangent.LengthSquared < 0.000001)
-            {
-                DoubleVector3 fallback = new DoubleVector3(0.0, 0.0, 1.0);
-                tangent = fallback - radial * DoubleVector3.Dot(fallback, radial);
-            }
-            if (tangent.LengthSquared < 0.000001)
-            {
-                DoubleVector3 fallback = new DoubleVector3(0.0, 1.0, 0.0);
-                tangent = fallback - radial * DoubleVector3.Dot(fallback, radial);
-            }
-            if (tangent.LengthSquared <= 0.0) return;
-
-            Vector3 up = ToFloat(radial);
-            Vector3 forward = ToFloat(tangent.Normalized);
-            if (up.sqrMagnitude <= 0.001f || forward.sqrMagnitude <= 0.001f) return;
-            vessel.rotation = Quaternion.LookRotation(forward, up);
         }
 
         private void SyncCamera()
@@ -335,35 +463,11 @@ namespace OrbitalSimulator.Core
         {
             Vector3 direction = target - camera.transform.position;
             if (direction.sqrMagnitude <= 0.001f) return;
-
             Vector3 forward = direction.normalized;
             Vector3 up = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) > 0.99f
                 ? Vector3.forward
                 : Vector3.up;
             camera.transform.rotation = Quaternion.LookRotation(forward, up);
-        }
-
-        private static Vector3 ToFloat(DoubleVector3 value)
-            => new Vector3((float)value.X, (float)value.Y, (float)value.Z);
-
-        private bool TryGetElements(out OrbitalElements elements)
-        {
-            elements = default;
-            DoubleVector3 velocity = rocket.Velocity;
-            DoubleVector3 angularMomentum = DoubleVector3.Cross(rocket.Position, velocity);
-            if (velocity.LengthSquared <= 0.0 || angularMomentum.Length <= 1e-6)
-                return false;
-
-            try
-            {
-                elements = OrbitalElements.FromState(
-                    rocket.Position, velocity, environment.GravitationalParameter);
-                return true;
-            }
-            catch (ArgumentException)
-            {
-                return false;
-            }
         }
 
         private static string FormatDistance(double metres)
@@ -377,51 +481,74 @@ namespace OrbitalSimulator.Core
 
         private void OnGUI()
         {
-            if (!initialized || session == null || rocket == null) return;
+            if (!initialized || session == null || rocket == null || assembly == null) return;
 
             double altitude = environment.Altitude(rocket.Position);
             double density = environment.DensityAt(rocket.Position);
             float warp = orbitalGame.WarpController != null
                 ? orbitalGame.WarpController.CurrentScale
                 : 1.0f;
-            string orbitLine;
-            if (TryGetElements(out OrbitalElements elements))
+            DoubleVector3 omega = assembly.Attitude.AngularVelocity;
+            AttitudeControls c = rocket.AttitudeControls;
+            OrbitalElements elements;
+            try
             {
-                double period = elements.OrbitalPeriod(environment.GravitationalParameter);
-                string periodText = double.IsInfinity(period)
-                    ? "ESCAPE"
-                    : (period / 60.0).ToString("F1") + " min";
-                orbitLine = $"APO: {FormatDistance(elements.ApoapsisAltitude(environment.Radius))}  " +
-                    $"PERI: {FormatDistance(elements.PeriapsisAltitude(environment.Radius))}  " +
-                    $"e: {elements.Eccentricity:F3}  T: {periodText}";
+                elements = OrbitalElements.FromState(
+                    rocket.Position, rocket.Velocity, environment.GravitationalParameter);
+            }
+            catch (ArgumentException)
+            {
+                elements = default;
+            }
+            double period = elements.OrbitalPeriod(environment.GravitationalParameter);
+            string periodText = double.IsInfinity(period)
+                ? "ESCAPE"
+                : (period / 60.0).ToString("F1") + " min";
+
+            hud.Clear();
+            hud.Append("MODE: ").Append(session.Mode).Append("  WARP: x").Append(warp.ToString("F0")).Append('\n');
+            hud.Append("THROTTLE: ").Append(rocket.Throttle.ToString("P0"))
+               .Append("  ENGINE: ").Append(assembly.AnyEngineIgnited ? "ON" : "OFF")
+               .Append("  TWR: ").Append(rocket.ThrustToWeightRatio(environment).ToString("F2")).Append('\n');
+            hud.Append("MASS: ").Append(assembly.TotalMassKg.ToString("F0")).Append(" kg  FUEL: ")
+               .Append(assembly.TotalPropellantKg.ToString("F0")).Append(" kg  DV: ")
+               .Append(assembly.DeltaVRemaining.ToString("F0")).Append(" m/s  STAGES: ")
+               .Append(assembly.HasDetachableStage ? "YES" : "CORE").Append('\n');
+            hud.Append("SPEED: ").Append(rocket.Velocity.Length.ToString("F1")).Append(" m/s  ALT: ")
+               .Append(altitude.ToString("F0")).Append(" m  AIR: ").Append(density.ToString("E2")).Append('\n');
+            if (elements.SemiMajorAxis != 0.0)
+            {
+                hud.Append("APO: ").Append(FormatDistance(elements.ApoapsisAltitude(environment.Radius)))
+                   .Append("  PERI: ").Append(FormatDistance(elements.PeriapsisAltitude(environment.Radius)))
+                   .Append("  e: ").Append(elements.Eccentricity.ToString("F3"))
+                   .Append("  T: ").Append(periodText).Append('\n');
             }
             else
             {
-                orbitLine = "ORBIT: sub-orbital / non-Keplerian state";
+                hud.Append("APO: N/A  PERI: N/A  ORBIT: sub-orbital\n");
             }
+            hud.Append("SAS: ").Append(assembly.Sas.Mode)
+               .Append("  P/Y/R: ").Append(c.Pitch.ToString("F2")).Append('/')
+               .Append(c.Yaw.ToString("F2")).Append('/').Append(c.Roll.ToString("F2"))
+               .Append("  w: ").Append(omega.X.ToString("F2")).Append('/')
+               .Append(omega.Y.ToString("F2")).Append('/').Append(omega.Z.ToString("F2")).Append('\n');
+            hud.Append("PARTS: ").Append(assembly.Parts.Count)
+               .Append("  ENGINES: ").Append(assembly.Engines.Count)
+               .Append("  THRUST: ").Append(assembly.CurrentAvailableThrustN.ToString("F0")).Append(" N")
+               .Append("  SEPARATED: ").Append(separationController.SeparatedStages.Count).Append('\n');
+            hud.Append("EVA OFFSET: ").Append(session.EvaOffset.Length.ToString("F1"))
+               .Append(" m  DOCK: ").Append(session.CanDock ? "YES" : "NO")
+               .Append("  NODES: ").Append(maneuverPlanner.Nodes.Count)
+               .Append("  DV PLAN: ").Append(maneuverPlanner.TotalDeltaVMagnitude.ToString("F0")).Append(" m/s")
+               .Append("  MNVR: ").Append(maneuverExecutor.Status)
+               .Append('/').Append(maneuverExecutor.RemainingDeltaV.ToString("F0")).Append(" m/s");
 
-            GUI.Box(new Rect(10.0f, 10.0f, 560.0f, 250.0f), string.Empty);
-            string status =
-                $"MODE: {session.Mode}  WARP: x{warp:F0}\n" +
-                $"THROTTLE: {rocket.Throttle:P0}  ENGINE: {(rocket.EngineOn ? "ON" : "OFF")}  " +
-                $"TWR: {rocket.ThrustToWeightRatio(environment):F2}\n" +
-                $"MASS: {rocket.TotalMassKg:F0} kg  FUEL: {rocket.FuelKg:F0} kg  " +
-                $"DV LEFT: {rocket.DeltaVRemaining:F0} m/s  STAGES: {rocket.StagesRemaining}\n" +
-                $"SPEED: {rocket.Velocity.Length:F1} m/s  ALT: {altitude:F0} m  " +
-                $"AIR DENSITY: {density:E2} kg/m3\n" +
-                orbitLine + "\n" +
-                $"EVA OFFSET: {session.EvaOffset.Length:F1} m  DOCK: {(session.CanDock ? "YES" : "NO")}";
-            GUI.Label(new Rect(20.0f, 20.0f, 540.0f, 230.0f), status);
+            GUI.Box(new Rect(10.0f, 10.0f, 640.0f, 240.0f), string.Empty);
+            GUI.Label(new Rect(20.0f, 20.0f, 620.0f, 220.0f), hud.ToString());
             GUI.Label(
-                new Rect(10.0f, 270.0f, 960.0f, 70.0f),
-                "W/S throttle | SPACE engine | T stage | F cockpit/exterior | E EVA/dock | R reset | ,/. warp\n" +
-                "EVA: WASD local move | SPACE/Q up/down | E dock when close");
+                new Rect(10.0f, 260.0f, 980.0f, 70.0f),
+                "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero controls | V SAS\n" +
+                "F cockpit/exterior | E EVA/dock | G add node | ,/. warp | R reset");
         }
-
-        private static double PositiveOr(double value, double fallback)
-            => value > 0.0 && !double.IsNaN(value) && !double.IsInfinity(value) ? value : fallback;
-
-        private static double NonNegativeOr(double value, double fallback)
-            => value >= 0.0 && !double.IsNaN(value) && !double.IsInfinity(value) ? value : fallback;
     }
 }
