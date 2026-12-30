@@ -56,20 +56,37 @@ namespace OrbitalSimulator.Core
                 ? predictionDuration
                 : double.IsInfinity(period) ? 5400.0 : Math.Min(period, 10_800.0);
 
-            UpdateLine(orbitLine, TrajectoryPrediction.Sample(
-                state, environment.GravitationalParameter, horizon, SampleCount), origin);
+            try
+            {
+                orbitLine.enabled = true;
+                UpdateLine(orbitLine, TrajectoryPrediction.Sample(
+                    state, environment.GravitationalParameter, horizon, SampleCount), origin);
 
-            if (planner != null && planner.Nodes.Count > 0)
-            {
-                OrbitalState post = planner.StateAfterAllNodes(
-                    state, environment.GravitationalParameter);
-                UpdateLine(plannedLine, TrajectoryPrediction.Sample(
-                    post, environment.GravitationalParameter, horizon, SampleCount), origin);
-                plannedLine.enabled = true;
+                if (planner != null && planner.Nodes.Count > 0)
+                {
+                    OrbitalState post = planner.StateAfterAllNodes(
+                        state, environment.GravitationalParameter);
+                    UpdateLine(plannedLine, TrajectoryPrediction.Sample(
+                        post, environment.GravitationalParameter, horizon, SampleCount), origin);
+                    plannedLine.enabled = true;
+                }
+                else
+                {
+                    plannedLine.enabled = false;
+                }
             }
-            else
+            catch (Exception exception) when (
+                exception is InvalidOperationException || exception is ArgumentException)
             {
+                // Degenerate states (e.g. near-radial plunge trajectories whose
+                // Kepler solution is singular at the centre) have no drawable
+                // prediction. Hide the preview instead of stopping gameplay.
+                orbitLine.enabled = false;
                 plannedLine.enabled = false;
+                apoapsisMarker.gameObject.SetActive(false);
+                periapsisMarker.gameObject.SetActive(false);
+                lastFocus = state.Position;
+                return;
             }
 
             PlaceMarker(apoapsisMarker, elements.PositionAtTrueAnomaly(Math.PI), origin, elements.ApoapsisRadius);

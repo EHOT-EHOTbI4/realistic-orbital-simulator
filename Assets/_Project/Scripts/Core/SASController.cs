@@ -73,8 +73,10 @@ namespace OrbitalSimulator.Core
                 double e = Component(errorBody, axis);
                 double w = Component(omega, axis);
                 bool errorActive = Math.Abs(e) > DeadZoneRadians || Math.Abs(w) > DeadZoneRadians;
+                // e is the rotation vector from the current orientation to the
+                // target, so a positive proportional torque rotates toward it.
                 double unitCommand = errorActive
-                    ? -ProportionalGain * e - DerivativeGain * w
+                    ? ProportionalGain * e - DerivativeGain * w
                     : 0.0;
                 double inertiaScale = Component(attitude.PrincipalInertia, axis);
                 SetComponent(ref command, axis, unitCommand * inertiaScale);

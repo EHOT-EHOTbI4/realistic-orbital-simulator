@@ -201,8 +201,11 @@ namespace OrbitalSimulator.Tests.EditMode
             var assembly = RocketAssembly.CreateStarterVehicle(
                 DoubleQuaternion.LookRotation(
                     new DoubleVector3(1.0, 0.0, 0.0), new DoubleVector3(0.0, 0.0, 1.0)));
+            // Start above the atmosphere (cutoff 140 km) so co-rotating-air
+            // drag cannot add a lateral velocity component to this
+            // pure-direction check.
             var rocket = new RocketFlightState(
-                new DoubleVector3(EarthRadius + 100.0, 0.0, 0.0),
+                new DoubleVector3(EarthRadius + 400_000.0, 0.0, 0.0),
                 DoubleVector3.Zero,
                 assembly.DryMassKg, assembly.TotalPropellantKg,
                 900_000.0, 300.0, 2, assembly.BallisticCoefficient)
