@@ -19,13 +19,16 @@ namespace OrbitalSimulator.Core
         {
             if (double.IsNaN(timeFromNow) || double.IsInfinity(timeFromNow) || timeFromNow < 0.0)
                 throw new ArgumentOutOfRangeException(nameof(timeFromNow));
-            if (!IsFinite(prograde) || !IsFinite(normal) || !IsFinite(radial))
+            if (!IsFiniteValue(prograde) || !IsFiniteValue(normal) || !IsFiniteValue(radial))
                 throw new ArgumentException("Delta-v components must be finite.");
             TimeFromNow = timeFromNow;
             Prograde = prograde;
             Normal = normal;
             Radial = radial;
         }
+
+        private static bool IsFiniteValue(double value)
+            => !double.IsNaN(value) && !double.IsInfinity(value);
 
         public double DeltaVMagnitude => Math.Sqrt(
             Prograde * Prograde + Normal * Normal + Radial * Radial);

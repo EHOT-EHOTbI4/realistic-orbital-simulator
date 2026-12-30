@@ -111,6 +111,18 @@ namespace OrbitalSimulator.Core
             Velocity = velocity;
         }
 
+        /// <summary>
+        /// Synchronizes the legacy mass fields from a physical assembly after
+        /// structural changes such as stage separation.
+        /// </summary>
+        public void SetMasses(double dryMassKg, double fuelKg)
+        {
+            if (!IsPositiveFinite(dryMassKg)) throw new ArgumentOutOfRangeException(nameof(dryMassKg));
+            if (!IsNonNegativeFinite(fuelKg)) throw new ArgumentOutOfRangeException(nameof(fuelKg));
+            DryMassKg = dryMassKg;
+            FuelKg = fuelKg;
+        }
+
         /// <summary>Jettisons the current smoke stage and safely shuts down the engine.</summary>
         public void Stage()
         {

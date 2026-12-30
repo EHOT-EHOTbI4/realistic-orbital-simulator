@@ -317,8 +317,8 @@ namespace OrbitalSimulator.Core
                 Math.Max(1.0, inertia.Z));
             Attitude.SetInertia(PrincipalInertia);
 
-            rcsTorqueNm = 0.0;
-            reactionWheelTorqueNm = 0.0;
+            double rcsTorqueNm = 0.0;
+            double reactionWheelTorqueNm = 0.0;
             foreach (RocketPart part in parts)
             {
                 rcsTorqueNm += part.RcsTorqueNm;

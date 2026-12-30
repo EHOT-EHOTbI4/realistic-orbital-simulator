@@ -143,7 +143,7 @@ namespace OrbitalSimulator.Core
                 line.SetPosition(i, origin.WorldToLocalFloat(samples[i].Position));
         }
 
-        private static void PlaceMarker(
+        private void PlaceMarker(
             Transform marker,
             DoubleVector3 worldPosition,
             FloatingOrigin origin,

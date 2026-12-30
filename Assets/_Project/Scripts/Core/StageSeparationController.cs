@@ -91,8 +91,7 @@ namespace OrbitalSimulator.Core
                     rocket.Position,
                     rocket.Velocity - separationImpulseN * (dt / remainingMass));
 
-            rocket.DryMassKg = rocket.Assembly.DryMassKg;
-            rocket.FuelKg = rocket.Assembly.TotalPropellantKg;
+            rocket.SetMasses(rocket.Assembly.DryMassKg, rocket.Assembly.TotalPropellantKg);
             rocket.Shutdown();
             separated.Add(stage);
             return stage;
