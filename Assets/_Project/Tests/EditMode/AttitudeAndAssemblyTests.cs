@@ -66,7 +66,7 @@ namespace OrbitalSimulator.Tests.EditMode
         }
 
         [Test]
-        public void Attitude_TorqueFree GyroscopicMotion_ConservesAngularMomentumMagnitude()
+        public void Attitude_TorqueFreeGyroscopicMotion_ConservesAngularMomentumMagnitude()
         {
             var inertia = new DoubleVector3(1000.0, 1500.0, 2000.0);
             var omega0 = new DoubleVector3(0.3, 0.7, 0.2);
