@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using NUnit.Framework;
 using OrbitalSimulator.Core;
@@ -155,7 +154,7 @@ namespace OrbitalSimulator.Tests.PlayMode
                 // Place the vessel in a circular orbit, nose already prograde,
                 // then plan an immediate 30 m/s prograde node.
                 double radius = OrbitalGame.EarthRadius + 400_000.0;
-                double circularSpeed = Math.Sqrt(
+                double circularSpeed = System.Math.Sqrt(
                     gameplay.Environment.GravitationalParameter / radius);
                 gameplay.Rocket.SetKinematics(
                     new DoubleVector3(radius, 0.0, 0.0),
@@ -176,9 +175,9 @@ namespace OrbitalSimulator.Tests.PlayMode
                 Assert.That(gameplay.ManeuverExecutor.RemainingDeltaV, Is.LessThan(0.5));
                 Assert.That(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Y,
                     Is.EqualTo(30.0).Within(2.0));
-                Assert.That(Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.X),
+                Assert.That(System.Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.X),
                     Is.LessThan(2.0));
-                Assert.That(Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Z),
+                Assert.That(System.Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Z),
                     Is.LessThan(2.0));
                 Assert.That(gameplay.Assembly.TotalPropellantKg, Is.LessThan(fuelBefore));
                 Assert.That(gameplay.Assembly.AnyEngineIgnited, Is.False);
