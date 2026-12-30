@@ -47,6 +47,9 @@ namespace OrbitalSimulator.Core
         public double BallisticCoefficient { get; set; }
         public double CurrentAvailableThrustN { get; private set; }
         public double MaxAvailableThrustN { get; private set; }
+        /// <summary>Full-throttle thrust capability of all fuelled engines,
+        /// independent of current ignition/throttle commands.</summary>
+        public double MaxThrustCapabilityN { get; private set; }
         public double RcsTorqueNm { get; private set; }
         public double ReactionWheelTorqueNm { get; private set; }
 
@@ -313,10 +316,13 @@ namespace OrbitalSimulator.Core
         {
             CurrentAvailableThrustN = 0.0;
             MaxAvailableThrustN = 0.0;
+            MaxThrustCapabilityN = 0.0;
             foreach (EngineModel engine in engines)
             {
                 CurrentAvailableThrustN += engine.CurrentThrustN;
                 MaxAvailableThrustN += engine.MaxThrustN * engine.EffectiveThrottle;
+                if (engine.PropellantKg > 0.0)
+                    MaxThrustCapabilityN += engine.MaxThrustN;
             }
         }
 

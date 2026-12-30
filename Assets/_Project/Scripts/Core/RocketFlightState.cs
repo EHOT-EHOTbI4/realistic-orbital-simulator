@@ -76,9 +76,12 @@ namespace OrbitalSimulator.Core
                 ? 0.0
                 : SpecificImpulseSeconds * StandardGravity * Math.Log(TotalMassKg / DryMassKg);
 
+        /// <summary>Pre-flight thrust-to-weight capability: full-throttle
+        /// thrust of all fuelled engines over current weight. Independent of
+        /// whether the engines are currently ignited.</summary>
         public double ThrustToWeightRatio(FlightEnvironment environment)
         {
-            double thrust = Assembly != null ? Assembly.CurrentAvailableThrustN : MaxThrustN;
+            double thrust = Assembly != null ? Assembly.MaxThrustCapabilityN : MaxThrustN;
             return thrust / (TotalMassKg * environment.SurfaceGravity);
         }
 
@@ -293,7 +296,7 @@ namespace OrbitalSimulator.Core
             DryMassKg = Assembly.DryMassKg;
             FuelKg = Assembly.TotalPropellantKg;
             EngineOn = Assembly.AnyEngineIgnited;
-            MaxThrustN = Assembly.MaxAvailableThrustN;
+            MaxThrustN = Assembly.MaxThrustCapabilityN;
         }
 
         private double ActiveThrust()
