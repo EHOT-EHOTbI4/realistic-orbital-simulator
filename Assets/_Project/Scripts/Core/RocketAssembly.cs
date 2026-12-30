@@ -172,54 +172,58 @@ namespace OrbitalSimulator.Core
 
         /// <summary>
         /// Burns propellant for one step. Tank parts are the authoritative
-        /// reservoir: each engine first draws from the tanks attached to its
-        /// own stage node, and the amount actually consumed is deducted from
-        /// those same tanks (proportionally to their current contents).
-        /// Engines that consume nothing leave every tank untouched.
+        /// reservoir, shared by every engine on the same stage node: engines
+        /// are served sequentially (in part order) and each engine's actual
+        /// consumption is deducted from its node's tanks (proportionally to
+        /// their current contents) before the next engine is refuelled.
+        /// Total consumption across all engines on a node therefore never
+        /// exceeds that node's tank stock — no engine gets independent
+        /// access to the full shared reserve, and no propellant is created.
+        /// <see cref="EngineModel.PropellantKg"/> is a per-step working
+        /// snapshot refuelled from the node's tanks here; when the node has
+        /// tanks but they are empty the snapshot is synchronised to zero so
+        /// a dry engine cannot keep burning phantom fuel. Nodes without any
+        /// tank parts keep the engine's own reservoir untouched (legacy
+        /// standalone-engine model). Engines that consume nothing leave
+        /// every tank untouched.
         /// </summary>
         public void AdvancePropellant(double deltaTime)
         {
             if (deltaTime <= 0.0 || double.IsNaN(deltaTime) || double.IsInfinity(deltaTime)) return;
 
-            var consumedByNode = new Dictionary<int, double>();
             foreach (RocketPart part in parts)
             {
                 EngineModel engine = part.Engine;
                 if (engine == null) continue;
 
+                // Current tank stock on this engine's node, after deductions
+                // by engines already served this step.
+                bool nodeHasTanks = false;
                 double nodeTankTotal = 0.0;
                 foreach (RocketPart tank in parts)
-                    if (tank.HasPropellant && tank.AttachNode == part.AttachNode)
-                        nodeTankTotal += tank.PropellantKg;
-                if (nodeTankTotal > 0.0 && engine.PropellantCapacityKg > 0.0)
+                {
+                    if (!tank.HasPropellant || tank.AttachNode != part.AttachNode) continue;
+                    nodeHasTanks = true;
+                    nodeTankTotal += tank.PropellantKg;
+                }
+
+                if (nodeHasTanks && engine.PropellantCapacityKg > 0.0)
                     engine.Refuel(nodeTankTotal);
 
                 double before = engine.PropellantKg;
                 engine.Consume(deltaTime);
                 double used = Math.Max(0.0, before - engine.PropellantKg);
-                if (used > 0.0)
-                {
-                    consumedByNode.TryGetValue(part.AttachNode, out double nodeUsed);
-                    consumedByNode[part.AttachNode] = nodeUsed + used;
-                }
-            }
+                if (used <= 0.0 || !nodeHasTanks) continue;
 
-            if (consumedByNode.Count > 0)
-            {
-                var nodeTotals = new Dictionary<int, double>();
+                // Deduct exactly what this engine consumed from the shared
+                // node tanks before serving the next engine, so the summed
+                // consumption of all engines stays within the tank stock.
+                double remaining = Math.Max(0.0, nodeTankTotal - used);
                 foreach (RocketPart tank in parts)
                 {
-                    if (!tank.HasPropellant) continue;
-                    nodeTotals.TryGetValue(tank.AttachNode, out double total);
-                    nodeTotals[tank.AttachNode] = total + tank.PropellantKg;
-                }
-                foreach (RocketPart tank in parts)
-                {
-                    if (!tank.HasPropellant) continue;
-                    if (!consumedByNode.TryGetValue(tank.AttachNode, out double used)) continue;
-                    double nodeTotal = nodeTotals[tank.AttachNode];
-                    if (nodeTotal <= 0.0) continue;
-                    double factor = Math.Max(0.0, nodeTotal - used) / nodeTotal;
+                    if (!tank.HasPropellant || tank.AttachNode != part.AttachNode) continue;
+                    if (nodeTankTotal <= 0.0) continue;
+                    double factor = remaining / nodeTankTotal;
                     tank.PropellantKg = Math.Min(tank.PropellantCapacityKg, tank.PropellantKg * factor);
                 }
             }

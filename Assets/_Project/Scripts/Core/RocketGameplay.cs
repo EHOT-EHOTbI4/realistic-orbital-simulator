@@ -133,12 +133,24 @@ namespace OrbitalSimulator.Core
             EnsureInitialized();
             if (!maneuverExecutor.IsExecuting)
             {
-                // Drop already executed nodes from the plan so the executor
-                // reset below does not re-run them; pending node times are
-                // then relative to the current state.
+                // Rebase the plan onto the current state: drop already
+                // executed nodes, shift pending node times by the executor
+                // clock elapsed since the last reset (their times were
+                // relative to that older epoch), then start a fresh epoch
+                // now. Without the shift, pending nodes would be delayed by
+                // the elapsed time on every add.
                 int executed = maneuverExecutor.CompletedNodeCount + maneuverExecutor.FailedNodeCount;
-                for (int i = 0; i < executed && maneuverPlanner.Nodes.Count > 0; i++)
-                    maneuverPlanner.RemoveNode(0);
+                double elapsed = maneuverExecutor.ElapsedTime;
+                var pending = new System.Collections.Generic.List<ManeuverNode>();
+                for (int i = executed; i < maneuverPlanner.Nodes.Count; i++)
+                {
+                    ManeuverNode node = maneuverPlanner.Nodes[i];
+                    double rebasedTime = Math.Max(0.0, node.TimeFromNow - elapsed);
+                    pending.Add(new ManeuverNode(rebasedTime, node.Prograde, node.Normal, node.Radial));
+                }
+                maneuverPlanner.Clear();
+                foreach (ManeuverNode node in pending)
+                    maneuverPlanner.AddNode(node);
                 maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
                 maneuverExecutor.Reset(
                     new OrbitalState(rocket.Position, rocket.Velocity),
@@ -146,9 +158,12 @@ namespace OrbitalSimulator.Core
             }
             else
             {
-                // A burn is in progress: queue the node without disturbing
-                // the executor clock/reference state.
-                maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
+                // A burn is in progress: keep the executor clock/reference
+                // state, and convert the delay-from-now into absolute
+                // executor-clock time so the queued node fires at the
+                // intended moment instead of at the old epoch.
+                double absoluteTime = maneuverExecutor.ElapsedTime + timeFromNow;
+                maneuverPlanner.AddNode(new ManeuverNode(absoluteTime, prograde, normal, radial));
             }
         }
 

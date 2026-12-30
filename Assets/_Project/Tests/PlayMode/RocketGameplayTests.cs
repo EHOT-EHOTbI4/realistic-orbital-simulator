@@ -195,5 +195,63 @@ namespace OrbitalSimulator.Tests.PlayMode
 
             yield return null;
         }
+
+        [UnityTest]
+        public IEnumerator RocketGameplay_ManeuverQueueRebasesPendingNodesWhenAddingNewNode()
+        {
+            var host = new GameObject("Rocket gameplay maneuver queue test");
+            RocketGameplay gameplay = null;
+            try
+            {
+                gameplay = host.AddComponent<RocketGameplay>();
+                yield return null;
+
+                double radius = OrbitalGame.EarthRadius + 400_000.0;
+                double circularSpeed = System.Math.Sqrt(
+                    gameplay.Environment.GravitationalParameter / radius);
+                gameplay.Rocket.SetKinematics(
+                    new DoubleVector3(radius, 0.0, 0.0),
+                    new DoubleVector3(0.0, circularSpeed, 0.0));
+                gameplay.Assembly.Attitude.SetState(
+                    DoubleQuaternion.LookRotation(
+                        new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(1.0, 0.0, 0.0)),
+                    DoubleVector3.Zero);
+
+                // Node A executes and completes.
+                gameplay.AddManeuverNode(5.0, 20.0, 0.0, 0.0);
+                gameplay.AdvanceSimulation(12.0);
+                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(1));
+                Assert.That(gameplay.ManeuverExecutor.FailedNodeCount, Is.EqualTo(0));
+
+                // Node B is planned 30 s out; 10 s pass with B still pending.
+                gameplay.AddManeuverNode(30.0, 20.0, 0.0, 0.0);
+                gameplay.AdvanceSimulation(10.0);
+                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(0));
+                Assert.That(gameplay.ManeuverExecutor.IsExecuting, Is.False);
+
+                // Node C is added 5 s from now. B must be rebased from 30 s
+                // (old epoch) to 20 s from now, not delayed to 30 s again.
+                gameplay.AddManeuverNode(5.0, 20.0, 0.0, 0.0);
+                gameplay.AdvanceSimulation(28.0);
+
+                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(2));
+                Assert.That(gameplay.ManeuverExecutor.FailedNodeCount, Is.EqualTo(0));
+                Assert.That(gameplay.ManeuverExecutor.RemainingDeltaV, Is.LessThan(0.5));
+                Assert.That(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Y,
+                    Is.EqualTo(40.0).Within(3.0));
+            }
+            finally
+            {
+                Time.timeScale = 1.0f;
+                if (gameplay != null && gameplay.AstronautVisual != null)
+                    Object.DestroyImmediate(gameplay.AstronautVisual.gameObject);
+                OrbitalGame orbital = host.GetComponent<OrbitalGame>();
+                if (orbital != null && orbital.VesselVisual != null)
+                    Object.DestroyImmediate(orbital.VesselVisual.gameObject);
+                Object.DestroyImmediate(host);
+            }
+
+            yield return null;
+        }
     }
 }

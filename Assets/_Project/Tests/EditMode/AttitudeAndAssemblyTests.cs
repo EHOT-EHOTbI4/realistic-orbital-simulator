@@ -452,6 +452,170 @@ namespace OrbitalSimulator.Tests.EditMode
             executor.AdvanceClock(step);
         }
 
+        [Test]
+        public void Assembly_TwoEnginesOneTank_TotalConsumptionMatchesCombinedMassFlow()
+        {
+            RocketAssembly assembly = CreateTwoEngineOneTankVehicle(out EngineModel engine1, out EngineModel engine2);
+            double initialPropellant = assembly.TotalPropellantKg;
+            Assert.That(initialPropellant, Is.EqualTo(1_000.0).Within(1e-9));
+
+            assembly.SetEngineCommands(true, 1.0);
+            for (int i = 0; i < 20; i++)
+            {
+                assembly.UpdateEngineResponse(0.05);
+                assembly.AdvancePropellant(0.05);
+            }
+
+            // Engine response (10/s, 0.05 s steps): effective throttle is 0.5
+            // on the first step, then 1.0 — 0.975 s of full combined flow.
+            double fullFlowSeconds = 0.975;
+            double expectedConsumed =
+                (engine1.MaxMassFlowKgPerSecond + engine2.MaxMassFlowKgPerSecond) * fullFlowSeconds;
+            Assert.That(assembly.TotalPropellantKg,
+                Is.EqualTo(initialPropellant - expectedConsumed).Within(0.25));
+            Assert.That(assembly.TotalPropellantKg, Is.GreaterThan(0.0));
+            Assert.That(assembly.DryMassKg, Is.EqualTo(250.0).Within(1e-9));
+        }
+
+        [Test]
+        public void Assembly_TwoEnginesOneTank_DepletesExactlyWithoutCreatingFuel()
+        {
+            RocketAssembly assembly = CreateTwoEngineOneTankVehicle(out EngineModel engine1, out EngineModel engine2);
+
+            assembly.SetEngineCommands(true, 1.0);
+            assembly.UpdateEngineResponse(1.0);
+            // One huge step requesting far more than the single shared tank
+            // holds: combined consumption must clamp at the tank stock.
+            assembly.AdvancePropellant(90.0);
+            Assert.That(assembly.TotalPropellantKg, Is.EqualTo(0.0).Within(1e-6));
+            Assert.That(engine1.PropellantKg + engine2.PropellantKg, Is.LessThanOrEqualTo(1_000.0));
+
+            // A further sync step zeroes the dry engines' snapshots; no
+            // phantom fuel or thrust capability may survive empty tanks.
+            assembly.AdvancePropellant(0.05);
+            Assert.That(engine1.PropellantKg, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(engine2.PropellantKg, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(assembly.MaxThrustCapabilityN, Is.EqualTo(0.0).Within(1e-9));
+
+            for (int i = 0; i < 10; i++)
+            {
+                assembly.UpdateEngineResponse(0.05);
+                assembly.AdvancePropellant(1.0);
+                Assert.That(assembly.TotalPropellantKg, Is.EqualTo(0.0).Within(1e-9));
+                Assert.That(engine1.PropellantKg + engine2.PropellantKg, Is.EqualTo(0.0).Within(1e-9));
+            }
+            Assert.That(assembly.DryMassKg, Is.EqualTo(250.0).Within(1e-9));
+            Assert.That(assembly.TotalMassKg, Is.EqualTo(250.0).Within(1e-6));
+        }
+
+        [Test]
+        public void ManeuverExecution_SequentialNodes_BothCompleteWithCombinedDeltaV()
+        {
+            RocketAssembly assembly = CreateManeuverTestVehicle(1_000.0, out RocketFlightState rocket);
+            var planner = new ManeuverPlanner();
+            planner.AddNode(new ManeuverNode(0.0, 15.0, 0.0, 0.0));
+            planner.AddNode(new ManeuverNode(3.0, 15.0, 0.0, 0.0));
+            var executor = new ManeuverExecutor(planner);
+            executor.Reset(new OrbitalState(rocket.Position, rocket.Velocity), EarthMu);
+
+            for (int i = 0; i < 4000 && executor.CompletedNodeCount < 2; i++)
+                StepManeuverOnce(executor, rocket, 0.05);
+
+            Assert.That(executor.CompletedNodeCount, Is.EqualTo(2));
+            Assert.That(executor.FailedNodeCount, Is.EqualTo(0));
+            Assert.That(executor.RemainingDeltaV, Is.LessThan(0.5));
+            Assert.That(executor.TotalAppliedDeltaV.Y, Is.EqualTo(30.0).Within(1.5));
+            Assert.That(assembly.TotalPropellantKg, Is.LessThan(1_000.0));
+        }
+
+        [Test]
+        public void Separation_WhileEnginesBurning_ConservesMassMomentumAndStageFuel()
+        {
+            double radius = EarthRadius + 400_000.0;
+            double circularSpeed = Math.Sqrt(EarthMu / radius);
+            DoubleQuaternion orientation = DoubleQuaternion.LookRotation(
+                new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(1.0, 0.0, 0.0));
+            var assembly = RocketAssembly.CreateStarterVehicle(orientation);
+            var rocket = new RocketFlightState(
+                new DoubleVector3(radius, 0.0, 0.0),
+                new DoubleVector3(0.0, circularSpeed, 0.0),
+                assembly.DryMassKg, assembly.TotalPropellantKg,
+                900_000.0, 300.0, 2, assembly.BallisticCoefficient)
+            {
+                Assembly = assembly
+            };
+            rocket.Sas = assembly.Sas;
+
+            RocketPart boosterTank = null;
+            foreach (RocketPart part in assembly.Parts)
+                if (part.Name == "Booster Tank") boosterTank = part;
+            Assert.That(boosterTank, Is.Not.Null);
+
+            rocket.SetThrottle(1.0);
+            rocket.ToggleEngine();
+            for (int i = 0; i < 10; i++)
+                rocket.AdvanceCoupled(FlightEnvironment.Earth, 0.05);
+            Assert.That(assembly.AnyEngineIgnited, Is.True);
+
+            double boosterPropellantBefore = boosterTank.PropellantKg;
+            Assert.That(boosterPropellantBefore, Is.GreaterThan(8_000.0));
+            Assert.That(boosterPropellantBefore, Is.LessThan(9_000.0));
+            double totalMassBefore = rocket.TotalMassKg;
+            DoubleVector3 momentumBefore = rocket.Velocity * totalMassBefore;
+
+            var controller = new StageSeparationController();
+            SeparatedStage stage = controller.Separate(rocket, new DoubleVector3(0.0, 20_000.0, 0.0), 0.5);
+
+            Assert.That(stage, Is.Not.Null);
+            Assert.That(rocket.TotalMassKg + stage.Assembly.TotalMassKg,
+                Is.EqualTo(totalMassBefore).Within(1e-6));
+            DoubleVector3 momentumAfter = rocket.Velocity * rocket.TotalMassKg +
+                                          stage.Velocity * stage.Assembly.TotalMassKg;
+            AssertVector(momentumAfter, momentumBefore, 1e-3);
+            // The jettisoned stage keeps its burned propellant state — no refill.
+            Assert.That(boosterTank.PropellantKg, Is.EqualTo(boosterPropellantBefore).Within(1e-9));
+            Assert.That(stage.Assembly.Parts, Does.Contain(boosterTank));
+            Assert.That(rocket.Assembly.Parts, Does.Not.Contain(boosterTank));
+            Assert.That(rocket.Assembly.MaxThrustCapabilityN, Is.EqualTo(220_000.0).Within(1e-6));
+            Assert.That(stage.Assembly.MaxThrustCapabilityN, Is.EqualTo(900_000.0).Within(1e-6));
+            Assert.That(rocket.Assembly.AnyEngineIgnited, Is.False);
+
+            // Restarting the upper stage burns only its own tanks; the
+            // separated booster stays isolated.
+            double stagePropellantBefore = stage.Assembly.TotalPropellantKg;
+            double fuelBeforeRestart = rocket.FuelKg;
+            rocket.SetThrottle(1.0);
+            rocket.ToggleEngine();
+            for (int i = 0; i < 10; i++)
+                rocket.AdvanceCoupled(FlightEnvironment.Earth, 0.05);
+            Assert.That(rocket.FuelKg, Is.LessThan(fuelBeforeRestart));
+            Assert.That(stage.Assembly.TotalPropellantKg,
+                Is.EqualTo(stagePropellantBefore).Within(1e-9));
+        }
+
+        private static RocketAssembly CreateTwoEngineOneTankVehicle(
+            out EngineModel engine1, out EngineModel engine2)
+        {
+            var assembly = new RocketAssembly();
+            assembly.AddPart(new RocketPart("Command", RocketPartType.CommandModule, 100.0, 0.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, 3.0, 0.0),
+                sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
+            assembly.AddPart(new RocketPart("Shared Tank", RocketPartType.FuelTank, 50.0, 1_000.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, 0.0, 0.0),
+                sizeMeters: new DoubleVector3(1.0, 2.0, 1.0)));
+            engine1 = new EngineModel("Engine One", EngineType.Liquid,
+                20_000.0, 300.0, 50.0, 1_000.0, 0.0, new DoubleVector3(0.0, -1.0, 0.0), 0.0, 10.0);
+            engine2 = new EngineModel("Engine Two", EngineType.Liquid,
+                30_000.0, 300.0, 50.0, 1_000.0, 0.0, new DoubleVector3(0.0, -2.0, 0.0), 0.0, 10.0);
+            assembly.AddPart(new RocketPart("Engine One Part", RocketPartType.LiquidEngine, 50.0, 0.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, -1.0, 0.0),
+                engine: engine1, sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
+            assembly.AddPart(new RocketPart("Engine Two Part", RocketPartType.LiquidEngine, 50.0, 0.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, -2.0, 0.0),
+                engine: engine2, sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
+            return assembly;
+        }
+
         private static void AssertVector(DoubleVector3 actual, DoubleVector3 expected, double tolerance)
         {
             Assert.That(actual.X, Is.EqualTo(expected.X).Within(tolerance), "X");
