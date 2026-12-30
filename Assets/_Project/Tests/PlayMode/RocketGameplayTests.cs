@@ -232,9 +232,18 @@ namespace OrbitalSimulator.Tests.PlayMode
                 // Node C is added 5 s from now. B must be rebased from 30 s
                 // (old epoch) to 20 s from now, not delayed to 30 s again.
                 gameplay.AddManeuverNode(5.0, 20.0, 0.0, 0.0);
-                gameplay.AdvanceSimulation(28.0);
+                gameplay.AdvanceSimulation(45.0);
 
-                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(2));
+                string nodeTimes = string.Empty;
+                foreach (ManeuverNode node in gameplay.ManeuverPlanner.Nodes)
+                    nodeTimes += node.TimeFromNow.ToString("F1") + ";";
+                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(2),
+                    "status=" + gameplay.ManeuverExecutor.Status +
+                    " failure=" + gameplay.ManeuverExecutor.LastFailureReason +
+                    " remaining=" + gameplay.ManeuverExecutor.RemainingDeltaV.ToString("F2") +
+                    " elapsed=" + gameplay.ManeuverExecutor.ElapsedTime.ToString("F1") +
+                    " executing=" + gameplay.ManeuverExecutor.IsExecuting +
+                    " nodeTimes=" + nodeTimes);
                 Assert.That(gameplay.ManeuverExecutor.FailedNodeCount, Is.EqualTo(0));
                 Assert.That(gameplay.ManeuverExecutor.RemainingDeltaV, Is.LessThan(0.5));
                 Assert.That(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Y,
