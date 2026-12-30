@@ -164,9 +164,10 @@ namespace OrbitalSimulator.Tests.EditMode
             Assert.That(assembly.TotalMassKg, Is.EqualTo(4_000.0).Within(1e-9));
             Assert.That(assembly.CentreOfMassLocal.Y, Is.EqualTo(2.0).Within(1e-9));
 
-            // Each part inertia: m*(2^2+2^2)/12 = (4/3)m; parallel-axis: m*d^2.
-            // Lower: (4/3)*1000 + 1000*(3^2) = 10333.33; Upper: (4/3)*3000 + 3000*(1^2) = 7000.
-            double expectedIxx = 10_000.0 / 3.0 + 9_000.0 + 4_000.0 + 3_000.0;
+            // Each 2x2x2 m part about its own centre: m*(2^2+2^2)/12 = (2/3)m.
+            // Parallel-axis about the assembly CoM adds m*d^2 (d along Y feeds Ixx).
+            // Lower: (2/3)*1000 + 1000*(3^2) = 9666.67; Upper: (2/3)*3000 + 3000*(1^2) = 5000.
+            double expectedIxx = 8_000.0 / 3.0 + 9_000.0 + 3_000.0;
             Assert.That(assembly.PrincipalInertia.X, Is.EqualTo(expectedIxx).Within(1e-6));
             Assert.That(assembly.ValidateConnections(), Is.True);
         }

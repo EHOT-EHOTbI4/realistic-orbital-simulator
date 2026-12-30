@@ -28,6 +28,23 @@ namespace OrbitalSimulator.Core
             W = w / norm;
         }
 
+        // Raw components without renormalisation. Arithmetic on quaternions
+        // (derivatives such as 0.5 * q * omega, RK4 stage combinations) must
+        // preserve magnitude — including the legitimate zero derivative at
+        // omega = 0 — so operators below use this constructor. Only values
+        // that represent orientations should be normalised, via the public
+        // constructor or <see cref="Normalized"/>.
+        private DoubleQuaternion(double x, double y, double z, double w, bool rawComponents)
+        {
+            X = x;
+            Y = y;
+            Z = z;
+            W = w;
+        }
+
+        private static DoubleQuaternion FromComponents(double x, double y, double z, double w)
+            => new DoubleQuaternion(x, y, z, w, true);
+
         public static DoubleQuaternion Identity => new DoubleQuaternion(0.0, 0.0, 0.0, 1.0);
 
         /// <summary>Right-handed rotation of <paramref name="angleRadians"/> about a unit axis.</summary>
@@ -58,34 +75,49 @@ namespace OrbitalSimulator.Core
 
         /// <summary>Concatenation: applies <paramref name="right"/> first, then this rotation.</summary>
         public static DoubleQuaternion operator *(DoubleQuaternion a, DoubleQuaternion b)
-            => new DoubleQuaternion(
+            => FromComponents(
                 a.W * b.X + a.X * b.W + a.Y * b.Z - a.Z * b.Y,
                 a.W * b.Y - a.X * b.Z + a.Y * b.W + a.Z * b.X,
                 a.W * b.Z + a.X * b.Y - a.Y * b.X + a.Z * b.W,
                 a.W * b.W - a.X * b.X - a.Y * b.Y - a.Z * b.Z);
 
-        /// <summary>Quaternion product with a pure quaternion (0, omega), scaled by 0.5.</summary>
+        /// <summary>Quaternion product with a pure quaternion (0, omega), scaled by 0.5.
+        /// This is a derivative (qDot = 0.5 * q * (0, omega_body)); at omega = 0 it is
+        /// legitimately the zero quaternion, so it must not be renormalised.</summary>
         public static DoubleQuaternion operator *(DoubleQuaternion q, DoubleVector3 omega)
-            => new DoubleQuaternion(
+            => FromComponents(
                 0.5 * (q.W * omega.X + q.Y * omega.Z - q.Z * omega.Y),
                 0.5 * (q.W * omega.Y + q.Z * omega.X - q.X * omega.Z),
                 0.5 * (q.W * omega.Z + q.X * omega.Y - q.Y * omega.X),
                 0.5 * (-q.X * omega.X - q.Y * omega.Y - q.Z * omega.Z));
 
         public static DoubleQuaternion operator +(DoubleQuaternion a, DoubleQuaternion b)
-            => new DoubleQuaternion(a.X + b.X, a.Y + b.Y, a.Z + b.Z, a.W + b.W);
+            => FromComponents(a.X + b.X, a.Y + b.Y, a.Z + b.Z, a.W + b.W);
 
         public static DoubleQuaternion operator -(DoubleQuaternion a, DoubleQuaternion b)
-            => new DoubleQuaternion(a.X - b.X, a.Y - b.Y, a.Z - b.Z, a.W - b.W);
+            => FromComponents(a.X - b.X, a.Y - b.Y, a.Z - b.Z, a.W - b.W);
 
         public static DoubleQuaternion operator *(double s, DoubleQuaternion q)
-            => new DoubleQuaternion(s * q.X, s * q.Y, s * q.Z, s * q.W);
+            => FromComponents(s * q.X, s * q.Y, s * q.Z, s * q.W);
 
         public static DoubleQuaternion operator *(DoubleQuaternion q, double s) => s * q;
 
-        public DoubleQuaternion Conjugate => new DoubleQuaternion(-X, -Y, -Z, W);
+        public DoubleQuaternion Conjugate => FromComponents(-X, -Y, -Z, W);
 
-        public DoubleQuaternion Normalized => new DoubleQuaternion(X, Y, Z, W);
+        /// <summary>Unit quaternion with the same direction. The zero quaternion
+        /// (e.g. a zero derivative, or <c>default</c>) has no direction and
+        /// normalises to <see cref="Identity"/>; non-finite input throws.</summary>
+        public DoubleQuaternion Normalized
+        {
+            get
+            {
+                double norm = Math.Sqrt(X * X + Y * Y + Z * Z + W * W);
+                if (norm == 0.0) return Identity;
+                if (double.IsNaN(norm) || double.IsInfinity(norm))
+                    throw new ArgumentException("Quaternion must have a finite norm.");
+                return FromComponents(X / norm, Y / norm, Z / norm, W / norm);
+            }
+        }
 
         /// <summary>Shortest geodesic from this orientation to <paramref name="target"/> as a rotation vector.</summary>
         public DoubleVector3 RotationVectorTo(DoubleQuaternion target)
@@ -130,39 +162,47 @@ namespace OrbitalSimulator.Core
             x = x.Normalized;
             DoubleVector3 z = DoubleVector3.Cross(x, y).Normalized;
 
-            // Columns of the rotation matrix are (x, y, z).
-            double trace = x.X + y.Y + z.Z;
+            // Columns of the rotation matrix R are (x, y, z):
+            //   R = [ x.X y.X z.X ]
+            //       [ x.Y y.Y z.Y ]
+            //       [ x.Z y.Z z.Z ]
+            // Standard branch-stable matrix-to-quaternion conversion
+            // (mRC denotes row R, column C of that layout).
+            double m00 = x.X, m01 = y.X, m02 = z.X;
+            double m10 = x.Y, m11 = y.Y, m12 = z.Y;
+            double m20 = x.Z, m21 = y.Z, m22 = z.Z;
+            double trace = m00 + m11 + m22;
             double qw, qx, qy, qz;
             if (trace > 0.0)
             {
-                double s = 0.5 / Math.Sqrt(trace + 1.0);
-                qw = 0.25 / s;
-                qx = (z.Y - y.Z) * s;
-                qy = (x.Z - z.X) * s;
-                qz = (y.X - x.Y) * s;
+                double s = Math.Sqrt(trace + 1.0) * 2.0; // s = 4 * qw
+                qw = 0.25 * s;
+                qx = (m21 - m12) / s;
+                qy = (m02 - m20) / s;
+                qz = (m10 - m01) / s;
             }
-            else if (x.X > y.Y && x.X > z.Z)
+            else if (m00 > m11 && m00 > m22)
             {
-                double s = 2.0 * Math.Sqrt(1.0 + x.X - y.Y - z.Z);
-                qw = (z.Y - y.Z) / s;
+                double s = Math.Sqrt(1.0 + m00 - m11 - m22) * 2.0; // s = 4 * qx
+                qw = (m21 - m12) / s;
                 qx = 0.25 * s;
-                qy = (x.Y + y.X) / s;
-                qz = (x.Z + z.X) / s;
+                qy = (m01 + m10) / s;
+                qz = (m02 + m20) / s;
             }
-            else if (y.Y > z.Z)
+            else if (m11 > m22)
             {
-                double s = 2.0 * Math.Sqrt(1.0 + y.Y - x.X - z.Z);
-                qw = (x.Z - z.X) / s;
-                qx = (x.Y + y.X) / s;
+                double s = Math.Sqrt(1.0 + m11 - m00 - m22) * 2.0; // s = 4 * qy
+                qw = (m02 - m20) / s;
+                qx = (m01 + m10) / s;
                 qy = 0.25 * s;
-                qz = (y.Z + z.Y) / s;
+                qz = (m12 + m21) / s;
             }
             else
             {
-                double s = 2.0 * Math.Sqrt(1.0 + z.Z - x.X - y.Y);
-                qw = (y.X - x.Y) / s;
-                qx = (x.Z + z.X) * 0.5 / s * 2.0;
-                qy = (y.Z + z.Y) * 0.5 / s * 2.0;
+                double s = Math.Sqrt(1.0 + m22 - m00 - m11) * 2.0; // s = 4 * qz
+                qw = (m10 - m01) / s;
+                qx = (m02 + m20) / s;
+                qy = (m12 + m21) / s;
                 qz = 0.25 * s;
             }
             return new DoubleQuaternion(qx, qy, qz, qw);

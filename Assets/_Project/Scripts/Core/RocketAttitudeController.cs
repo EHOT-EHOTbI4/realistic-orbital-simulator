@@ -64,8 +64,9 @@ namespace OrbitalSimulator.Core
             {
                 gimballedEngine.SetGimbal(controls.GimbalPitch, controls.GimbalYaw);
                 DoubleVector3 thrustLocal = gimballedEngine.LocalThrustDirection() * actualThrustN;
-                // Reaction torque about the vessel centre of mass: r x F.
-                torque -= DoubleVector3.Cross(gimballedEngine.PositionLocal, thrustLocal);
+                // Torque on the vessel about its centre of mass from the thrust
+                // force F applied at the engine mount r: tau = r x F.
+                torque += DoubleVector3.Cross(gimballedEngine.PositionLocal, thrustLocal);
             }
 
             if (AngularDamping > 0.0)

@@ -118,6 +118,8 @@ namespace OrbitalSimulator.Core
         /// <summary>
         /// Validates that detachable parts form contiguous stage groups and
         /// that at least one core part exists. Returns false when invalid.
+        /// Node numbering need not start at zero: after the lowest stage has
+        /// separated, the remaining groups stay contiguous from their minimum.
         /// </summary>
         public bool ValidateConnections()
         {
@@ -130,11 +132,12 @@ namespace OrbitalSimulator.Core
                 else nodes.Add(part.AttachNode);
             }
             if (!hasCore) return false;
-            int expected = 0;
-            foreach (int node in nodes)
+            if (nodes.Count == 0) return true;
+            var ordered = new List<int>(nodes);
+            ordered.Sort();
+            for (int i = 1; i < ordered.Count; i++)
             {
-                if (node != expected) return false;
-                expected++;
+                if (ordered[i] != ordered[i - 1] + 1) return false;
             }
             return true;
         }
@@ -160,25 +163,58 @@ namespace OrbitalSimulator.Core
             RecomputeThrust();
         }
 
+        /// <summary>
+        /// Burns propellant for one step. Tank parts are the authoritative
+        /// reservoir: each engine first draws from the tanks attached to its
+        /// own stage node, and the amount actually consumed is deducted from
+        /// those same tanks (proportionally to their current contents).
+        /// Engines that consume nothing leave every tank untouched.
+        /// </summary>
         public void AdvancePropellant(double deltaTime)
         {
-            foreach (EngineModel engine in engines)
-                engine.Consume(deltaTime);
-            double enginePropellant = 0.0;
-            foreach (EngineModel engine in engines)
-                enginePropellant += engine.PropellantKg;
+            if (deltaTime <= 0.0 || double.IsNaN(deltaTime) || double.IsInfinity(deltaTime)) return;
 
-            double totalCapacity = 0.0;
-            foreach (RocketPart part in parts)
-                if (part.HasPropellant) totalCapacity += part.PropellantCapacityKg;
-
+            var consumedByNode = new Dictionary<int, double>();
             foreach (RocketPart part in parts)
             {
-                if (!part.HasPropellant) continue;
-                double ratio = totalCapacity > 0.0
-                    ? part.PropellantCapacityKg / totalCapacity
-                    : 0.0;
-                part.PropellantKg = Math.Min(part.PropellantCapacityKg, enginePropellant * ratio);
+                EngineModel engine = part.Engine;
+                if (engine == null) continue;
+
+                double nodeTankTotal = 0.0;
+                foreach (RocketPart tank in parts)
+                    if (tank.HasPropellant && tank.AttachNode == part.AttachNode)
+                        nodeTankTotal += tank.PropellantKg;
+                if (nodeTankTotal > 0.0 && engine.PropellantCapacityKg > 0.0)
+                    engine.Refuel(nodeTankTotal);
+
+                double before = engine.PropellantKg;
+                engine.Consume(deltaTime);
+                double used = Math.Max(0.0, before - engine.PropellantKg);
+                if (used > 0.0)
+                {
+                    consumedByNode.TryGetValue(part.AttachNode, out double nodeUsed);
+                    consumedByNode[part.AttachNode] = nodeUsed + used;
+                }
+            }
+
+            if (consumedByNode.Count > 0)
+            {
+                var nodeTotals = new Dictionary<int, double>();
+                foreach (RocketPart tank in parts)
+                {
+                    if (!tank.HasPropellant) continue;
+                    nodeTotals.TryGetValue(tank.AttachNode, out double total);
+                    nodeTotals[tank.AttachNode] = total + tank.PropellantKg;
+                }
+                foreach (RocketPart tank in parts)
+                {
+                    if (!tank.HasPropellant) continue;
+                    if (!consumedByNode.TryGetValue(tank.AttachNode, out double used)) continue;
+                    double nodeTotal = nodeTotals[tank.AttachNode];
+                    if (nodeTotal <= 0.0) continue;
+                    double factor = Math.Max(0.0, nodeTotal - used) / nodeTotal;
+                    tank.PropellantKg = Math.Min(tank.PropellantCapacityKg, tank.PropellantKg * factor);
+                }
             }
             RecomputeDerivedData();
         }
@@ -357,7 +393,7 @@ namespace OrbitalSimulator.Core
                 "Vacuum Engine", RocketPartType.LiquidEngine, 450.0, 0.0, 1,
                 new DoubleVector3(0.0, -6.0, 0.0),
                 engine: new EngineModel("Upper Stage Engine", EngineType.Liquid,
-                    220_000.0, 340.0, 450.0, 0.0, 4.0, new DoubleVector3(0.0, -6.0, 0.0),
+                    220_000.0, 340.0, 450.0, 3_000.0, 4.0, new DoubleVector3(0.0, -6.0, 0.0),
                     0.1, 5.0),
                 sizeMeters: new DoubleVector3(1.2, 2.0, 1.2)));
             // Core (command + payload + control)

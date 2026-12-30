@@ -98,12 +98,17 @@ namespace OrbitalSimulator.Core
                 throw new ArgumentOutOfRangeException(nameof(deltaTime));
 
             double target = IsIgnited && HasFuel ? Throttle : 0.0;
+            if (target <= 0.0) ignitionElapsedSeconds = 0.0;
+            else ignitionElapsedSeconds += deltaTime;
+
             double maxDelta = ThrottleResponsePerSecond * deltaTime;
             double difference = target - EffectiveThrottle;
             EffectiveThrottle += Math.Max(-maxDelta, Math.Min(maxDelta, difference));
-            if (IgnitionSpoolSeconds > 0.0 && IsIgnited)
+            if (IgnitionSpoolSeconds > 0.0 && target > 0.0)
             {
-                double spoolLimit = Math.Min(1.0, deltaTime / IgnitionSpoolSeconds);
+                // Spool limit grows with time since ignition, not with the
+                // length of an individual response step.
+                double spoolLimit = Math.Min(1.0, ignitionElapsedSeconds / IgnitionSpoolSeconds);
                 EffectiveThrottle = Math.Min(EffectiveThrottle, spoolLimit);
             }
             if (!HasFuel)
