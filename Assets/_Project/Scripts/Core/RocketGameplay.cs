@@ -252,7 +252,9 @@ namespace OrbitalSimulator.Core
             DoubleVector3 velocity = rocket.Velocity;
             double radialSpeed = DoubleVector3.Dot(velocity, radial);
             if (radialSpeed < 0.0) velocity -= radial * radialSpeed;
-            rocket.SetKinematics(radial * environment.Radius, velocity);
+            // A 1 mm clearance keeps radial * radius from rounding to just below
+            // the reference radius in double precision.
+            rocket.SetKinematics(radial * (environment.Radius + 0.001), velocity);
         }
 
         private void SyncVisuals()
