@@ -23,6 +23,8 @@ namespace OrbitalSimulator.Core
     {
         private DoubleQuaternion heldOrientation = DoubleQuaternion.Identity;
         private bool holdCaptured;
+        private DoubleQuaternion targetOverride;
+        private bool hasTargetOverride;
 
         public SASMode Mode { get; private set; } = SASMode.StabilityAssist;
         public bool Enabled { get; set; } = true;
@@ -50,6 +52,22 @@ namespace OrbitalSimulator.Core
 
         public void ClearHold() => holdCaptured = false;
 
+        public bool HasTargetOverride => hasTargetOverride;
+
+        /// <summary>
+        /// Overrides the orbital-frame target with an explicit inertial
+        /// orientation (used by maneuver execution to steer along an arbitrary
+        /// planned delta-v direction). The same proportional-derivative torque
+        /// law is applied; only the target changes.
+        /// </summary>
+        public void SetTargetOverride(DoubleQuaternion orientation)
+        {
+            targetOverride = orientation.Normalized;
+            hasTargetOverride = true;
+        }
+
+        public void ClearTargetOverride() => hasTargetOverride = false;
+
         /// <summary>
         /// Computes body-frame SAS torque. <paramref name="orbitVelocity"/> is
         /// the vessel velocity relative to the central body's inertial frame.
@@ -61,9 +79,12 @@ namespace OrbitalSimulator.Core
             double gravitationalParameter)
         {
             if (attitude == null) throw new ArgumentNullException(nameof(attitude));
-            if (!Enabled || Mode == SASMode.StabilityAssist) return DoubleVector3.Zero;
+            if (!Enabled) return DoubleVector3.Zero;
+            if (!hasTargetOverride && Mode == SASMode.StabilityAssist) return DoubleVector3.Zero;
 
-            DoubleQuaternion target = TargetOrientation(position, orbitVelocity, gravitationalParameter);
+            DoubleQuaternion target = hasTargetOverride
+                ? targetOverride
+                : TargetOrientation(position, orbitVelocity, gravitationalParameter);
             DoubleVector3 errorBody = attitude.ToLocal(attitude.Orientation.RotationVectorTo(target));
             DoubleVector3 omega = attitude.AngularVelocity;
 

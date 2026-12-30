@@ -131,10 +131,25 @@ namespace OrbitalSimulator.Core
         public void AddManeuverNode(double timeFromNow, double prograde, double normal, double radial)
         {
             EnsureInitialized();
-            maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
-            maneuverExecutor.Reset(
-                new OrbitalState(rocket.Position, rocket.Velocity),
-                environment.GravitationalParameter);
+            if (!maneuverExecutor.IsExecuting)
+            {
+                // Drop already executed nodes from the plan so the executor
+                // reset below does not re-run them; pending node times are
+                // then relative to the current state.
+                int executed = maneuverExecutor.CompletedNodeCount + maneuverExecutor.FailedNodeCount;
+                for (int i = 0; i < executed && maneuverPlanner.Nodes.Count > 0; i++)
+                    maneuverPlanner.RemoveNode(0);
+                maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
+                maneuverExecutor.Reset(
+                    new OrbitalState(rocket.Position, rocket.Velocity),
+                    environment.GravitationalParameter);
+            }
+            else
+            {
+                // A burn is in progress: queue the node without disturbing
+                // the executor clock/reference state.
+                maneuverPlanner.AddNode(new ManeuverNode(timeFromNow, prograde, normal, radial));
+            }
         }
 
         public void ResetGame()
@@ -305,16 +320,61 @@ namespace OrbitalSimulator.Core
             int steps = TimeController.SubstepsFor(requestedSeconds, 0.05);
             double step = requestedSeconds / steps;
 
+            bool maneuverEngaged = false;
             for (int i = 0; i < steps; i++)
             {
-                DoubleVector3 previousVelocity = rocket.Velocity;
+                // The executor decides steering/ignition/throttle for this
+                // substep; while a node is engaged it owns the engine command
+                // and manual attitude controls are zeroed.
+                DoubleVector3 desiredDirection = maneuverExecutor.Update(
+                    new OrbitalState(rocket.Position, rocket.Velocity),
+                    rocket,
+                    environment,
+                    step,
+                    out bool engineIgnited,
+                    out double targetThrottle);
+                _ = desiredDirection;
+                bool maneuverControl = maneuverEngaged || maneuverExecutor.IsExecuting || engineIgnited;
+                if (maneuverControl)
+                {
+                    maneuverEngaged = true;
+                    rocket.AttitudeControls = default;
+                    ApplyManeuverEngineCommand(engineIgnited, targetThrottle);
+                }
+
                 rocket.AdvanceCoupled(environment, step);
-                maneuverExecutor.RecordAppliedDeltaV(rocket.Velocity - previousVelocity);
+                // Only thrust delta-v delivered by the integrator counts
+                // toward the maneuver (gravity/drag excluded).
+                maneuverExecutor.RecordAppliedDeltaV(rocket.LastThrustDeltaV);
                 maneuverExecutor.AdvanceClock(step);
+
+                if (maneuverEngaged && !maneuverExecutor.IsExecuting)
+                {
+                    rocket.Shutdown();
+                    rocket.SetThrottle(0.0);
+                    maneuverEngaged = false;
+                }
                 separationController.AdvanceStages(environment, step, 0.05);
                 ConstrainToSurface();
             }
             orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
+        }
+
+        private void ApplyManeuverEngineCommand(bool ignited, double throttle)
+        {
+            double clampedThrottle = Math.Max(0.0, Math.Min(1.0, throttle));
+            rocket.SetThrottle(clampedThrottle);
+            if (ignited)
+            {
+                if (!rocket.EngineOn)
+                    rocket.ToggleEngine();
+                else
+                    assembly.SetEngineCommands(true, clampedThrottle);
+            }
+            else if (rocket.EngineOn)
+            {
+                rocket.Shutdown();
+            }
         }
 
         private void ConstrainToSurface()
@@ -464,7 +524,9 @@ namespace OrbitalSimulator.Core
             hud.Append("EVA OFFSET: ").Append(session.EvaOffset.Length.ToString("F1"))
                .Append(" m  DOCK: ").Append(session.CanDock ? "YES" : "NO")
                .Append("  NODES: ").Append(maneuverPlanner.Nodes.Count)
-               .Append("  DV PLAN: ").Append(maneuverPlanner.TotalDeltaVMagnitude.ToString("F0")).Append(" m/s");
+               .Append("  DV PLAN: ").Append(maneuverPlanner.TotalDeltaVMagnitude.ToString("F0")).Append(" m/s")
+               .Append("  MNVR: ").Append(maneuverExecutor.Status)
+               .Append('/').Append(maneuverExecutor.RemainingDeltaV.ToString("F0")).Append(" m/s");
 
             GUI.Box(new Rect(10.0f, 10.0f, 640.0f, 240.0f), string.Empty);
             GUI.Label(new Rect(20.0f, 20.0f, 620.0f, 220.0f), hud.ToString());

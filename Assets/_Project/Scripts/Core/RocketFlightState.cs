@@ -57,6 +57,11 @@ namespace OrbitalSimulator.Core
         public bool EngineOn { get; private set; }
         public double TotalMassKg => DryMassKg + FuelKg;
 
+        /// <summary>Inertial thrust-only delta-v delivered by the most recent
+        /// <see cref="AdvanceCoupled"/> step (gravity and drag excluded), computed
+        /// with the same RK4 mass weighting as the velocity update.</summary>
+        public DoubleVector3 LastThrustDeltaV { get; private set; } = DoubleVector3.Zero;
+
         /// <summary>Optional physical assembly driving thrust direction and torque.</summary>
         public RocketAssembly Assembly { get; set; }
         public AttitudeControls AttitudeControls { get; set; }
@@ -247,6 +252,7 @@ namespace OrbitalSimulator.Core
         /// </summary>
         public void AdvanceCoupled(FlightEnvironment environment, double step)
         {
+            LastThrustDeltaV = DoubleVector3.Zero;
             if (Assembly == null || step <= 0.0) return;
 
             RocketAttitudeState attitude = Assembly.Attitude;
@@ -266,7 +272,16 @@ namespace OrbitalSimulator.Core
             DoubleVector3 thrustInertial = Assembly.TotalThrustInertial(attitude.Orientation);
             double totalMass = Assembly.TotalMassKg;
             double massFlow = Assembly.TotalMassFlowKgPerSecond;
-            double fuelUsed = Math.Min(Assembly.TotalPropellantKg, massFlow * step);
+            double requestedFuel = massFlow * step;
+            double fuelUsed = Math.Min(Assembly.TotalPropellantKg, requestedFuel);
+
+            // On a fuel-exhaustion step the engines cannot sustain the
+            // commanded thrust for the whole step: scale it by the fraction
+            // of requested propellant actually available (as the legacy
+            // Advance path does), instead of crediting a full step of thrust.
+            double effectiveThrust = Assembly.CurrentAvailableThrustN;
+            if (requestedFuel > 0.0 && fuelUsed < requestedFuel)
+                effectiveThrust *= fuelUsed / requestedFuel;
 
             var parameters = new DynamicsParameters
             {
@@ -274,7 +289,7 @@ namespace OrbitalSimulator.Core
                 HasEnvironment = true,
                 ConstantGravity = DoubleVector3.Zero,
                 ThrustUnit = thrustInertial,
-                EffectiveThrust = Assembly.CurrentAvailableThrustN,
+                EffectiveThrust = effectiveThrust,
                 InitialMass = totalMass,
                 FuelUsedThisStep = fuelUsed,
                 BallisticCoefficient = Assembly.BallisticCoefficient
@@ -297,6 +312,19 @@ namespace OrbitalSimulator.Core
             FuelKg = Assembly.TotalPropellantKg;
             EngineOn = Assembly.AnyEngineIgnited;
             MaxThrustN = Assembly.MaxThrustCapabilityN;
+
+            // Thrust-only delta-v for this step, using the same RK4 weights
+            // and stage masses as the velocity update above, so maneuver
+            // accounting matches the integrator exactly (gravity/drag excluded).
+            double thrustMagnitude = thrustInertial.Length;
+            if (effectiveThrust > 0.0 && thrustMagnitude > 0.0 && totalMass > 0.0)
+            {
+                double massMid = Math.Max(1.0, totalMass - 0.5 * fuelUsed);
+                double massEnd = Math.Max(1.0, totalMass - fuelUsed);
+                double integral = (step / 6.0) *
+                    (1.0 / totalMass + 4.0 / massMid + 1.0 / massEnd);
+                LastThrustDeltaV = (thrustInertial / thrustMagnitude) * (effectiveThrust * integral);
+            }
         }
 
         private double ActiveThrust()

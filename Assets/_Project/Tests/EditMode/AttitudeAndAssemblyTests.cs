@@ -300,6 +300,158 @@ namespace OrbitalSimulator.Tests.EditMode
                 new DoubleVector3(0.0, 0.0, 1.0)), Is.GreaterThan(0.0));
         }
 
+        [Test]
+        public void ManeuverExecution_CompletesPlannedDeltaVWithRealThrustAndFuel()
+        {
+            RocketAssembly assembly = CreateManeuverTestVehicle(1_000.0, out RocketFlightState rocket);
+            var planner = new ManeuverPlanner();
+            planner.AddNode(new ManeuverNode(0.0, 30.0, 0.0, 0.0));
+            var executor = new ManeuverExecutor(planner);
+            executor.Reset(new OrbitalState(rocket.Position, rocket.Velocity), EarthMu);
+
+            double dryMass = assembly.DryMassKg;
+            double initialMass = assembly.TotalMassKg;
+
+            for (int i = 0; i < 4000 && executor.CompletedNodeCount == 0; i++)
+                StepManeuverOnce(executor, rocket, 0.05);
+            // Let the post-completion shutdown propagate through one step.
+            StepManeuverOnce(executor, rocket, 0.05);
+
+            Assert.That(executor.CompletedNodeCount, Is.EqualTo(1));
+            Assert.That(executor.FailedNodeCount, Is.EqualTo(0));
+            Assert.That(executor.Status, Is.EqualTo(ManeuverExecutionStatus.Completed));
+            Assert.That(executor.RemainingDeltaV, Is.LessThan(0.5));
+            // Only thrust delta-v counts: gravity during the burn must not leak
+            // into the applied total (prograde burn at this geometry is +Y).
+            Assert.That(executor.TotalAppliedDeltaV.Y, Is.EqualTo(30.0).Within(1.0));
+            Assert.That(Math.Abs(executor.TotalAppliedDeltaV.X), Is.LessThan(1.0));
+            Assert.That(Math.Abs(executor.TotalAppliedDeltaV.Z), Is.LessThan(1.0));
+            // Fuel consumption must match the rocket equation for 30 m/s.
+            double expectedFuel = initialMass * Math.Exp(-30.0 / (300.0 * RocketFlightState.StandardGravity)) - dryMass;
+            Assert.That(assembly.TotalPropellantKg, Is.EqualTo(expectedFuel).Within(5.0));
+            Assert.That(assembly.AnyEngineIgnited, Is.False);
+        }
+
+        [Test]
+        public void ManeuverExecution_FuelShortageMidBurn_FailsWithUndeliveredDeltaV()
+        {
+            RocketAssembly assembly = CreateManeuverTestVehicle(1_000.0, out RocketFlightState rocket);
+            var planner = new ManeuverPlanner();
+            planner.AddNode(new ManeuverNode(0.0, 30.0, 0.0, 0.0));
+            var executor = new ManeuverExecutor(planner);
+            executor.Reset(new OrbitalState(rocket.Position, rocket.Velocity), EarthMu);
+
+            // Start the burn, then drain the tanks externally (as a leak or a
+            // long manual burn would) before the node can complete.
+            for (int i = 0; i < 5; i++)
+                StepManeuverOnce(executor, rocket, 0.05);
+            Assert.That(executor.Status, Is.EqualTo(ManeuverExecutionStatus.Burning));
+            Assert.That(executor.TotalAppliedDeltaV.Length, Is.GreaterThan(0.0));
+            Assert.That(executor.TotalAppliedDeltaV.Length, Is.LessThan(10.0));
+
+            assembly.SetEngineCommands(true, 1.0);
+            assembly.UpdateEngineResponse(1.0);
+            int guard = 0;
+            while (assembly.TotalPropellantKg > 0.0 && guard++ < 1000)
+                assembly.AdvancePropellant(10.0);
+            Assert.That(assembly.TotalPropellantKg, Is.EqualTo(0.0).Within(1e-6));
+
+            executor.Update(
+                new OrbitalState(rocket.Position, rocket.Velocity),
+                rocket, FlightEnvironment.Earth, 0.05,
+                out bool ignited, out _);
+
+            Assert.That(ignited, Is.False);
+            Assert.That(executor.Status, Is.EqualTo(ManeuverExecutionStatus.Failed));
+            Assert.That(executor.LastFailureReason, Is.EqualTo(ManeuverFailureReason.InsufficientPropellant));
+            Assert.That(executor.FailedNodeCount, Is.EqualTo(1));
+            Assert.That(executor.CompletedNodeCount, Is.EqualTo(0));
+            Assert.That(executor.RemainingDeltaV, Is.GreaterThan(10.0));
+        }
+
+        [Test]
+        public void ManeuverExecution_UnreachableDeltaV_FailsPreflightWithoutBurningFuel()
+        {
+            RocketAssembly assembly = CreateManeuverTestVehicle(1_000.0, out RocketFlightState rocket);
+            Assert.That(assembly.DeltaVRemaining, Is.LessThan(20_000.0));
+
+            var planner = new ManeuverPlanner();
+            planner.AddNode(new ManeuverNode(0.0, 20_000.0, 0.0, 0.0));
+            var executor = new ManeuverExecutor(planner);
+            executor.Reset(new OrbitalState(rocket.Position, rocket.Velocity), EarthMu);
+
+            executor.Update(
+                new OrbitalState(rocket.Position, rocket.Velocity),
+                rocket, FlightEnvironment.Earth, 0.05,
+                out bool ignited, out _);
+
+            Assert.That(ignited, Is.False);
+            Assert.That(executor.IsExecuting, Is.False);
+            Assert.That(executor.Status, Is.EqualTo(ManeuverExecutionStatus.Failed));
+            Assert.That(executor.LastFailureReason, Is.EqualTo(ManeuverFailureReason.UnreachableDeltaV));
+            Assert.That(executor.FailedNodeCount, Is.EqualTo(1));
+            Assert.That(executor.CompletedNodeCount, Is.EqualTo(0));
+            Assert.That(executor.RemainingDeltaV, Is.EqualTo(20_000.0).Within(1e-6));
+            Assert.That(executor.TotalAppliedDeltaV.Length, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(assembly.TotalPropellantKg, Is.EqualTo(1_000.0).Within(1e-6));
+        }
+
+        private static RocketAssembly CreateManeuverTestVehicle(double propellantKg, out RocketFlightState rocket)
+        {
+            // Circular orbit at 400 km, nose (local +Y) already prograde.
+            DoubleQuaternion orientation = DoubleQuaternion.LookRotation(
+                new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(1.0, 0.0, 0.0));
+            var assembly = new RocketAssembly(orientation);
+            assembly.AddPart(new RocketPart("Command", RocketPartType.CommandModule, 100.0, 0.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, 2.0, 0.0),
+                sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
+            assembly.AddPart(new RocketPart("Tank", RocketPartType.FuelTank, 50.0, propellantKg,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, 0.0, 0.0),
+                sizeMeters: new DoubleVector3(1.0, 2.0, 1.0)));
+            var engine = new EngineModel("Test Engine", EngineType.Liquid,
+                20_000.0, 300.0, 50.0, propellantKg, 0.0, new DoubleVector3(0.0, -1.0, 0.0), 0.0, 10.0);
+            assembly.AddPart(new RocketPart("Engine", RocketPartType.LiquidEngine, 50.0, 0.0,
+                RocketAssembly.CoreNode, new DoubleVector3(0.0, -1.0, 0.0),
+                engine: engine, sizeMeters: new DoubleVector3(1.0, 1.0, 1.0)));
+
+            double radius = EarthRadius + 400_000.0;
+            double circularSpeed = Math.Sqrt(EarthMu / radius);
+            rocket = new RocketFlightState(
+                new DoubleVector3(radius, 0.0, 0.0),
+                new DoubleVector3(0.0, circularSpeed, 0.0),
+                assembly.DryMassKg, assembly.TotalPropellantKg,
+                20_000.0, 300.0, 1, 0.0)
+            {
+                Assembly = assembly
+            };
+            rocket.Sas = assembly.Sas;
+            return assembly;
+        }
+
+        // Mirrors the RocketGameplay.AdvanceRocket maneuver loop for one
+        // substep: ask the executor, apply its engine command, integrate the
+        // coupled physics, then record only the thrust delta-v.
+        private static void StepManeuverOnce(ManeuverExecutor executor, RocketFlightState rocket, double step)
+        {
+            executor.Update(
+                new OrbitalState(rocket.Position, rocket.Velocity),
+                rocket, FlightEnvironment.Earth, step,
+                out bool ignited, out double throttle);
+            rocket.SetThrottle(throttle);
+            if (ignited)
+            {
+                if (!rocket.EngineOn) rocket.ToggleEngine();
+                else rocket.Assembly.SetEngineCommands(true, throttle);
+            }
+            else if (rocket.EngineOn)
+            {
+                rocket.Shutdown();
+            }
+            rocket.AdvanceCoupled(FlightEnvironment.Earth, step);
+            executor.RecordAppliedDeltaV(rocket.LastThrustDeltaV);
+            executor.AdvanceClock(step);
+        }
+
         private static void AssertVector(DoubleVector3 actual, DoubleVector3 expected, double tolerance)
         {
             Assert.That(actual.X, Is.EqualTo(expected.X).Within(tolerance), "X");

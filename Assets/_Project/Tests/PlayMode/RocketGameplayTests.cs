@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using NUnit.Framework;
 using OrbitalSimulator.Core;
@@ -126,6 +127,61 @@ namespace OrbitalSimulator.Tests.PlayMode
                 Assert.That(gameplay.SeparateStage(), Is.True);
                 Assert.That(gameplay.SeparationController.SeparatedStages.Count, Is.EqualTo(1));
                 Assert.That(gameplay.Assembly.Parts.Count, Is.LessThan(partsBefore));
+            }
+            finally
+            {
+                Time.timeScale = 1.0f;
+                if (gameplay != null && gameplay.AstronautVisual != null)
+                    Object.DestroyImmediate(gameplay.AstronautVisual.gameObject);
+                OrbitalGame orbital = host.GetComponent<OrbitalGame>();
+                if (orbital != null && orbital.VesselVisual != null)
+                    Object.DestroyImmediate(orbital.VesselVisual.gameObject);
+                Object.DestroyImmediate(host);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator RocketGameplay_ManeuverNodeExecutesWithRealThrust()
+        {
+            var host = new GameObject("Rocket gameplay maneuver test");
+            RocketGameplay gameplay = null;
+            try
+            {
+                gameplay = host.AddComponent<RocketGameplay>();
+                yield return null;
+
+                // Place the vessel in a circular orbit, nose already prograde,
+                // then plan an immediate 30 m/s prograde node.
+                double radius = OrbitalGame.EarthRadius + 400_000.0;
+                double circularSpeed = Math.Sqrt(
+                    gameplay.Environment.GravitationalParameter / radius);
+                gameplay.Rocket.SetKinematics(
+                    new DoubleVector3(radius, 0.0, 0.0),
+                    new DoubleVector3(0.0, circularSpeed, 0.0));
+                gameplay.Assembly.Attitude.SetState(
+                    DoubleQuaternion.LookRotation(
+                        new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(1.0, 0.0, 0.0)),
+                    DoubleVector3.Zero);
+                gameplay.AddManeuverNode(0.0, 30.0, 0.0, 0.0);
+
+                double fuelBefore = gameplay.Assembly.TotalPropellantKg;
+                gameplay.AdvanceSimulation(10.0);
+
+                Assert.That(gameplay.ManeuverExecutor.CompletedNodeCount, Is.EqualTo(1));
+                Assert.That(gameplay.ManeuverExecutor.FailedNodeCount, Is.EqualTo(0));
+                Assert.That(gameplay.ManeuverExecutor.Status,
+                    Is.EqualTo(ManeuverExecutionStatus.Completed));
+                Assert.That(gameplay.ManeuverExecutor.RemainingDeltaV, Is.LessThan(0.5));
+                Assert.That(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Y,
+                    Is.EqualTo(30.0).Within(2.0));
+                Assert.That(Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.X),
+                    Is.LessThan(2.0));
+                Assert.That(Math.Abs(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Z),
+                    Is.LessThan(2.0));
+                Assert.That(gameplay.Assembly.TotalPropellantKg, Is.LessThan(fuelBefore));
+                Assert.That(gameplay.Assembly.AnyEngineIgnited, Is.False);
             }
             finally
             {
