@@ -539,7 +539,9 @@ namespace OrbitalSimulator.Core
             {
                 case RocketPartType.LiquidEngine:
                 case RocketPartType.SolidBoosters:
-                    return PrimitiveType.Cone;
+                    // Примитива-конуса в Unity нет; сопло — цилиндр по размеру
+                    // детали (уже бака и короче), что читается как секция двигателя.
+                    return PrimitiveType.Cylinder;
                 case RocketPartType.CommandModule:
                     return PrimitiveType.Capsule;
                 case RocketPartType.RcsThruster:
@@ -554,9 +556,8 @@ namespace OrbitalSimulator.Core
         private static Vector3 ScaleForPart(RocketPart part, PrimitiveType primitive)
         {
             DoubleVector3 size = part.SizeMeters;
-            // Цилиндр, конус и капсула в Unity имеют высоту 2 и диаметр 1.
+            // Цилиндр и капсула в Unity имеют высоту 2 и диаметр 1.
             float heightScale = primitive == PrimitiveType.Cylinder ||
-                                primitive == PrimitiveType.Cone ||
                                 primitive == PrimitiveType.Capsule
                 ? 0.5f
                 : 1.0f;
