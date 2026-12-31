@@ -686,15 +686,16 @@ namespace OrbitalSimulator.Core
             }
             else if (session.Mode == GameplayMode.RocketInterior)
             {
-                // Камера сбоку от стека (как вид из иллюминатора): взгляд
-                // вдоль оси (+Y) мимо верхних отсеков. Близко к корпусу
-                // (2–3 м) детали заполняют кадр тёмной стеной; на 7 м стек
-                // целиком виден рядом, уходя вдаль вдоль оси.
-                camera.transform.position = rocketTransform.position -
-                    rocketTransform.forward * 7.0f;
+                // «Пилотский» вид вперёд: камера над полезной нагрузкой,
+                // взгляд вдоль оси (+Y) — нос в нижнем крае кадра, дальше
+                // небо (в полёте — горизонт по курсу). Сбоку от стека корпус
+                // под широким углом не помещается в кадр (FOV 60°), а от
+                // командного модуля полезная нагрузка закрывает обзор.
+                camera.transform.position = rocketTransform.position +
+                    rocketTransform.up * 7.2f - rocketTransform.forward * 1.6f;
                 LookAt(camera,
-                    rocketTransform.position + rocketTransform.up * 26.0f -
-                    rocketTransform.forward * 0.8f,
+                    rocketTransform.position + rocketTransform.up * 34.0f -
+                    rocketTransform.forward * 1.2f,
                     rocketTransform.forward);
             }
             else
@@ -705,7 +706,7 @@ namespace OrbitalSimulator.Core
                 camera.transform.position = rocketTransform.position +
                     rocketTransform.up * 6.0f - rocketTransform.forward * 36.0f;
                 LookAt(camera,
-                    rocketTransform.position - rocketTransform.up * 2.0f,
+                    rocketTransform.position + rocketTransform.up * 3.0f,
                     rocketTransform.up);
             }
         }
