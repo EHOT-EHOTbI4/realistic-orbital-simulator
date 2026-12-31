@@ -114,7 +114,8 @@ namespace OrbitalSimulator.Core
 
             var surface = new GameObject("Surface");
             surface.transform.SetParent(root.transform, false);
-            surface.transform.localScale = Vector3.one * (float)(2.0 * radius);
+            // Меш — единичная сфера радиуса 1: масштаб равен радиусу, не диаметру.
+            surface.transform.localScale = Vector3.one * (float)radius;
             var surfaceRenderer = surface.AddComponent<MeshFilter>();
             surfaceRenderer.sharedMesh = sphereMesh;
             var surfaceMeshRenderer = surface.AddComponent<MeshRenderer>();
@@ -139,7 +140,7 @@ namespace OrbitalSimulator.Core
                     shell.transform.SetParent(root.transform, false);
                     double shellRadius = radius + atmosphereAltitude;
                     shell.transform.localScale =
-                        Vector3.one * (float)(2.0 * shellRadius);
+                        Vector3.one * (float)shellRadius;
                     var shellFilter = shell.AddComponent<MeshFilter>();
                     shellFilter.sharedMesh = sphereMesh;
                     var shellRenderer = shell.AddComponent<MeshRenderer>();
@@ -366,10 +367,6 @@ namespace OrbitalSimulator.Core
                     int b = a + 1;
                     int c = a + columns;
                     int d = c + 1;
-                    // Unity (левая система) считает передней грань,
-                    // обходимую по часовой стрелке снаружи: RH-cross
-                    // этой намотки смотрит к центру — проверено кадрами
-                    // Linux-билда (обратная намотка невидима снаружи).
                     triangles[t++] = a;
                     triangles[t++] = c;
                     triangles[t++] = b;
