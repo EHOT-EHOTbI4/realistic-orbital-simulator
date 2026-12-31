@@ -110,7 +110,8 @@ namespace OrbitalSimulator.Tests.EditMode
 
             rocket.Advance(1.0, earth, DoubleVector3.Zero, rocket.BallisticCoefficient, 0.05);
 
-            Assert.That(rocket.Velocity.Y, Is.GreaterThan(0.0));
+            // Ось вращения +Y: в точке экватора (+X) атмосфера несётся в -Z.
+            Assert.That(rocket.Velocity.Z, Is.LessThan(0.0));
         }
 
         [Test]
