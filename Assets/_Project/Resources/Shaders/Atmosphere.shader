@@ -1,0 +1,80 @@
+Shader "OrbitalSimulator/Atmosphere"
+{
+    Properties
+    {
+        _AtmoColor ("Atmosphere Color", Color) = (0.35, 0.55, 1.0, 1.0)
+        _Power ("Fresnel Power", Float) = 3.5
+        _Intensity ("Intensity", Float) = 1.6
+        _SunDirection ("Sun Direction (world)", Vector) = (1, 0, 0, 0)
+    }
+
+    SubShader
+    {
+        Tags
+        {
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent"
+            "ForceNoShadowCasting" = "True"
+        }
+
+        Pass
+        {
+            Name "Atmosphere"
+            Blend One One
+            ZWrite Off
+            Cull Front
+
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+
+            #include "UnityCG.cginc"
+
+            float4 _AtmoColor;
+            float _Power;
+            float _Intensity;
+            float4 _SunDirection;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+            };
+
+            struct v2f
+            {
+                float4 vertex : SV_POSITION;
+                float3 worldNormal : TEXCOORD0;
+                float3 worldPos : TEXCOORD1;
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                o.vertex = UnityObjectToClipPos(v.vertex);
+                o.worldNormal = normalize(
+                    mul((float3x3)unity_ObjectToWorld, v.normal));
+                float4 worldPos = mul(unity_ObjectToWorld, v.vertex);
+                o.worldPos = worldPos.xyz;
+                return o;
+            }
+
+            half4 frag(v2f i) : SV_Target
+            {
+                float3 normal = normalize(i.worldNormal);
+                float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float fresnel = pow(clamp(
+                    1.0 - abs(dot(viewDir, normal)), 0.0, 1.0), _Power);
+                float sunAmount = clamp(
+                    dot(normal, normalize(_SunDirection.xyz)) * 0.5 + 0.5,
+                    0.0, 1.0);
+                float3 col = _AtmoColor.rgb * fresnel * _Intensity *
+                    (0.25 + 0.75 * sunAmount);
+                return half4(col, 1.0);
+            }
+            ENDCG
+        }
+    }
+
+    Fallback Off
+}

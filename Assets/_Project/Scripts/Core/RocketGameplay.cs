@@ -32,6 +32,7 @@ namespace OrbitalSimulator.Core
         private ManeuverExecutor maneuverExecutor;
         private GameplaySession session;
         private FlightEnvironment environment;
+        private PlanetVisuals planetVisuals;
         private bool initialized;
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
@@ -48,6 +49,9 @@ namespace OrbitalSimulator.Core
         public GameplaySession Session => session;
         public Transform AstronautVisual => astronautVisual;
         public FlightEnvironment Environment => environment;
+        /// <summary>Позиция ракеты в double-precision кадре физики.</summary>
+        public DoubleVector3 RocketPosition =>
+            rocket != null ? rocket.Position : DoubleVector3.Zero;
         public StageSeparationController SeparationController => separationController;
         public ManeuverPlanner ManeuverPlanner => maneuverPlanner;
         public ManeuverExecutor ManeuverExecutor => maneuverExecutor;
@@ -254,11 +258,30 @@ namespace OrbitalSimulator.Core
             orbitalGame.AutomaticCamera = false;
 
             InitializeVehicle();
+            EnsurePlanetVisuals();
             EnsureAstronaut();
             if (trajectoryRenderer == null)
                 trajectoryRenderer = GetComponentInChildren<TrajectoryRenderer>(true);
             initialized = true;
             SyncVisuals();
+        }
+
+        private void EnsurePlanetVisuals()
+        {
+            if (planetVisuals != null) return;
+
+            try
+            {
+                var visualsObject = new GameObject("PlanetVisuals");
+                planetVisuals = visualsObject.AddComponent<PlanetVisuals>();
+                planetVisuals.Initialize(environment, orbitalGame, this);
+            }
+            catch (Exception exception)
+            {
+                // Визуалы планет не должны ломать игровой процесс.
+                planetVisuals = null;
+                Debug.LogError($"PlanetVisuals: {exception}");
+            }
         }
 
         private void EnsureAstronaut()

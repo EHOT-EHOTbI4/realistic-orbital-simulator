@@ -1,0 +1,387 @@
+using System;
+using UnityEngine;
+
+namespace OrbitalSimulator.Core
+{
+    /// <summary>
+    /// Визуальные планеты, атмосферные оболочки и небо.
+    ///
+    /// Тела строятся в истинном масштабе (радиусы в метрах совпадают с
+    /// физикой <see cref="FlightEnvironment"/>), но позиционируются через
+    /// <see cref="FloatingOrigin.WorldToLocalFloat"/> каждый кадр, поэтому
+    /// плавающий оригин не ломает их положение, а джиттер float32 на
+    /// масштабе планеты (доли метра) невидим. Тело в центре физики — то,
+    /// чьё окружение передано в <see cref="Initialize"/> (Земля в игре);
+    /// Луна и Марс — статичные далёкие визуальные объекты в тех же
+    /// физических координатах (их относительное движение не моделируется).
+    ///
+    /// Атмосферная оболочка — инвертированная сфера с Fresnel-шейдером
+    /// (<c>Resources/Shaders/Atmosphere</c>), её верхняя граница совпадает
+    /// с <see cref="FlightEnvironment.AtmosphereCutoffAltitude"/>.
+    /// Небо — процедурный скайбокс (<c>Resources/Shaders/Sky</c>): у
+    /// поверхности дневной градиент и солнце, с высотой плавно переходит
+    /// в звёздное поле. Ближняя/дальняя плоскости камеры подстраиваются
+    /// под высоту, иначе планету в истинном масштабе не отрендерить.
+    /// </summary>
+    public sealed class PlanetVisuals : MonoBehaviour
+    {
+        private const string EarthTextureResource = "Textures/planet_earth";
+        private const string MoonTextureResource = "Textures/planet_moon";
+        private const string MarsTextureResource = "Textures/planet_mars";
+        private const string StarTextureResource = "Textures/sky_stars";
+        private const string AtmosphereShaderResource = "Shaders/Atmosphere";
+        private const string SkyShaderResource = "Shaders/Sky";
+
+        /// <summary>Далёкая плоскость: покрывает самое дальнее тело (Марс).</summary>
+        public const double FarClipDistance = 3.5e9;
+
+        // Статичные физические центры тел (метры, double-precision кадр).
+        private static readonly DoubleVector3 MoonCenterPhysics =
+            new DoubleVector3(384_400_000.0, 0.0, 0.0);
+        private static readonly DoubleVector3 MarsCenterPhysics =
+            new DoubleVector3(-9.0e8, 2.5e8, -1.8e9);
+        private const double MoonRadius = 1_737_400.0;
+        private const double MoonRotationRate = 2.6616994e-6;
+        private const double MarsRadius = 3_389_500.0;
+        private const double MarsRotationRate = 7.0882181e-5;
+        private const double MarsAtmosphereAltitude = 125_000.0;
+
+        private sealed class BodyVisual
+        {
+            public Transform Root;
+            public DoubleVector3 CenterPhysics;
+            public double RotationRate;
+            public Material AtmosphereMaterial;
+        }
+
+        private readonly System.Collections.Generic.List<BodyVisual> bodies =
+            new System.Collections.Generic.List<BodyVisual>();
+
+        private FlightEnvironment environment;
+        private OrbitalGame orbitalGame;
+        private RocketGameplay gameplay;
+        private Material skyMaterial;
+        private Material originalSkybox;
+        private Light sunLight;
+        private bool initialized;
+
+        /// <summary>
+        /// Создаёт визуалы тел для окружения <paramref name="flightEnvironment"/>
+        /// (тело в центре физики) плюс Луну и Марс как далёкие объекты.
+        /// </summary>
+        public void Initialize(FlightEnvironment flightEnvironment,
+            OrbitalGame game, RocketGameplay rocketGameplay)
+        {
+            environment = flightEnvironment;
+            orbitalGame = game;
+            gameplay = rocketGameplay;
+
+            Mesh sphereMesh = CreateSphereMesh(64, 48);
+
+            bodies.Add(CreateBody(
+                "Earth", EarthTextureResource, DoubleVector3.Zero,
+                environment.Radius, environment.RotationRate,
+                sphereMesh,
+                new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.5f,
+                atmosphereIntensity: 1.6f,
+                atmosphereAltitude: environment.AtmosphereCutoffAltitude));
+
+            bodies.Add(CreateBody(
+                "Moon", MoonTextureResource, MoonCenterPhysics,
+                MoonRadius, MoonRotationRate, sphereMesh,
+                Color.black, atmospherePower: 4.0f, atmosphereIntensity: 0.0f,
+                atmosphereAltitude: 0.0));
+
+            bodies.Add(CreateBody(
+                "Mars", MarsTextureResource, MarsCenterPhysics,
+                MarsRadius, MarsRotationRate, sphereMesh,
+                new Color(0.80f, 0.50f, 0.30f), atmospherePower: 4.0f,
+                atmosphereIntensity: 0.55f,
+                atmosphereAltitude: MarsAtmosphereAltitude));
+
+            SetupSkybox();
+            ConfigureCameraPlanes();
+            initialized = true;
+        }
+
+        private BodyVisual CreateBody(string name, string textureResource,
+            DoubleVector3 centerPhysics, double radius, double rotationRate,
+            Mesh sphereMesh, Color atmosphereColor, float atmospherePower,
+            float atmosphereIntensity, double atmosphereAltitude)
+        {
+            var root = new GameObject(name);
+            root.transform.SetParent(transform, false);
+
+            var surface = new GameObject("Surface");
+            surface.transform.SetParent(root.transform, false);
+            surface.transform.localScale = Vector3.one * (float)(2.0 * radius);
+            var surfaceRenderer = surface.AddComponent<MeshFilter>();
+            surfaceRenderer.sharedMesh = sphereMesh;
+            var surfaceMeshRenderer = surface.AddComponent<MeshRenderer>();
+            surfaceMeshRenderer.material = CreateSurfaceMaterial(textureResource);
+            surfaceMeshRenderer.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            surfaceMeshRenderer.receiveShadows = false;
+
+            Material atmosphereMaterial = null;
+            if (atmosphereAltitude > 0.0 && atmosphereIntensity > 0.0f)
+            {
+                Shader atmosphereShader =
+                    Resources.Load<Shader>(AtmosphereShaderResource);
+                if (atmosphereShader != null)
+                {
+                    atmosphereMaterial = new Material(atmosphereShader);
+                    atmosphereMaterial.SetColor("_AtmoColor", atmosphereColor);
+                    atmosphereMaterial.SetFloat("_Power", atmospherePower);
+                    atmosphereMaterial.SetFloat("_Intensity", atmosphereIntensity);
+
+                    var shell = new GameObject("Atmosphere");
+                    shell.transform.SetParent(root.transform, false);
+                    double shellRadius = radius + atmosphereAltitude;
+                    shell.transform.localScale =
+                        Vector3.one * (float)(2.0 * shellRadius);
+                    var shellFilter = shell.AddComponent<MeshFilter>();
+                    shellFilter.sharedMesh = sphereMesh;
+                    var shellRenderer = shell.AddComponent<MeshRenderer>();
+                    shellRenderer.material = atmosphereMaterial;
+                    shellRenderer.shadowCastingMode =
+                        UnityEngine.Rendering.ShadowCastingMode.Off;
+                    shellRenderer.receiveShadows = false;
+                }
+                else
+                {
+                    Debug.LogWarning(
+                        "PlanetVisuals: шейдер атмосферы не найден, оболочка пропущена.");
+                }
+            }
+
+            return new BodyVisual
+            {
+                Root = root.transform,
+                CenterPhysics = centerPhysics,
+                RotationRate = rotationRate,
+                AtmosphereMaterial = atmosphereMaterial,
+            };
+        }
+
+        private static Material CreateSurfaceMaterial(string textureResource)
+        {
+            Shader shader = Shader.Find("Standard");
+            if (shader == null) shader = Shader.Find("Unlit/Texture");
+            if (shader == null) shader = Shader.Find("Sprites/Default");
+            var material = new Material(shader);
+
+            Texture2D texture = Resources.Load<Texture2D>(textureResource);
+            if (texture != null)
+            {
+                texture.wrapMode = TextureWrapMode.Repeat;
+                material.mainTexture = texture;
+            }
+            else
+            {
+                Debug.LogWarning(
+                    $"PlanetVisuals: текстура {textureResource} не найдена.");
+            }
+
+            if (material.HasProperty("_Smoothness"))
+                material.SetFloat("_Smoothness", 0.0f);
+            if (material.HasProperty("_Metallic"))
+                material.SetFloat("_Metallic", 0.0f);
+            return material;
+        }
+
+        private void SetupSkybox()
+        {
+            Shader skyShader = Resources.Load<Shader>(SkyShaderResource);
+            Texture2D starTexture = Resources.Load<Texture2D>(StarTextureResource);
+            if (skyShader == null || starTexture == null)
+            {
+                Debug.LogWarning(
+                    "PlanetVisuals: не найдены шейдер неба или текстура звёзд; скайбокс сцены сохранён.");
+                return;
+            }
+
+            starTexture.wrapMode = TextureWrapMode.Repeat;
+            originalSkybox = RenderSettings.skybox;
+            skyMaterial = new Material(skyShader);
+            skyMaterial.SetTexture("_StarTex", starTexture);
+            RenderSettings.skybox = skyMaterial;
+        }
+
+        private void ConfigureCameraPlanes()
+        {
+            Camera camera = orbitalGame != null ? orbitalGame.FollowCamera : null;
+            if (camera == null) return;
+            camera.farClipPlane = (float)FarClipDistance;
+        }
+
+        private void Update()
+        {
+            if (!initialized || orbitalGame == null || gameplay == null ||
+                !gameplay.IsInitialized)
+                return;
+
+            DoubleVector3 rocketPosition = gameplay.RocketPosition;
+            FloatingOrigin origin = orbitalGame.OriginController;
+            if (origin == null) return;
+
+            double simSeconds = orbitalGame.WarpController != null
+                ? orbitalGame.WarpController.FrameSimulationSeconds(
+                    Time.unscaledDeltaTime)
+                : Math.Min(Time.unscaledDeltaTime, 0.1);
+
+            Vector3 sunDirection = GetSunDirection();
+
+            foreach (BodyVisual body in bodies)
+            {
+                body.Root.position = origin.WorldToLocalFloat(body.CenterPhysics);
+                if (body.RotationRate != 0.0 && simSeconds > 0.0)
+                {
+                    float degrees = (float)(body.RotationRate * simSeconds *
+                        (180.0 / Math.PI));
+                    body.Root.Rotate(Vector3.up, degrees, Space.World);
+                }
+
+                if (body.AtmosphereMaterial != null)
+                {
+                    body.AtmosphereMaterial.SetVector(
+                        "_SunDirection",
+                        new Vector4(sunDirection.x, sunDirection.y,
+                            sunDirection.z, 0.0f));
+                }
+            }
+
+            double altitude = Math.Max(0.0, environment.Altitude(rocketPosition));
+
+            if (skyMaterial != null)
+            {
+                skyMaterial.SetVector("_SunDirection",
+                    new Vector4(sunDirection.x, sunDirection.y, sunDirection.z, 0.0f));
+                skyMaterial.SetFloat("_SpaceMix",
+                    (float)SpaceMixForAltitude(altitude));
+            }
+
+            Camera camera = orbitalGame.FollowCamera;
+            if (camera != null)
+            {
+                camera.nearClipPlane = (float)ComputeNearPlane(altitude);
+            }
+        }
+
+        private Vector3 GetSunDirection()
+        {
+            if (sunLight == null)
+            {
+                Light[] lights = FindObjectsOfType<Light>();
+                foreach (Light candidate in lights)
+                {
+                    if (candidate.type == LightType.Directional)
+                    {
+                        sunLight = candidate;
+                        break;
+                    }
+                }
+            }
+
+            // DirectionalLight светит вдоль transform.forward:
+            // направление НА солнце — наоборот.
+            return sunLight != null ? -sunLight.transform.forward : Vector3.up;
+        }
+
+        private void OnDestroy()
+        {
+            if (skyMaterial != null && RenderSettings.skybox == skyMaterial)
+                RenderSettings.skybox = originalSkybox;
+        }
+
+        /// <summary>
+        /// Ближняя плоскость камеры под высоту над поверхностью: у
+        /// поверхности нужна точность для ракеты рядом, в космосе —
+        /// глубина до планеты и обратно.
+        /// </summary>
+        public static double ComputeNearPlane(double altitude)
+        {
+            double value = altitude * 0.002;
+            if (value < 0.08) return 0.08;
+            if (value > 2000.0) return 2000.0;
+            return value;
+        }
+
+        /// <summary>Доля «космоса» в небе: 0 у поверхности, 1 выше ~120 км.</summary>
+        public static double SpaceMixForAltitude(double altitude)
+        {
+            double t = (altitude - 8_000.0) / 112_000.0;
+            if (t <= 0.0) return 0.0;
+            if (t >= 1.0) return 1.0;
+            return t * t * (3.0 - 2.0 * t);
+        }
+
+        /// <summary>
+        /// Единичная UV-сфера (радиус 1) с дублированным швом по долготе:
+        /// текстуры equirectangular тайлятся по X без шва. Полюса на ±Y,
+        /// v=1 на северном полюсе — как в генерируемых текстурах.
+        /// </summary>
+        public static Mesh CreateSphereMesh(int segments, int rings)
+        {
+            if (segments < 3) throw new ArgumentOutOfRangeException(nameof(segments));
+            if (rings < 2) throw new ArgumentOutOfRangeException(nameof(rings));
+
+            int columns = segments + 1;
+            int rows = rings + 1;
+            var vertices = new Vector3[columns * rows];
+            var normals = new Vector3[columns * rows];
+            var uvs = new Vector2[columns * rows];
+
+            for (int row = 0; row < rows; row++)
+            {
+                double phi = Math.PI * row / rings; // 0 на северном полюсе
+                double sinPhi = Math.Sin(phi);
+                double cosPhi = Math.Cos(phi);
+                for (int col = 0; col < columns; col++)
+                {
+                    double theta = 2.0 * Math.PI * col / segments;
+                    var direction = new Vector3(
+                        (float)(sinPhi * Math.Cos(theta)),
+                        (float)cosPhi,
+                        (float)(sinPhi * Math.Sin(theta)));
+                    int index = row * columns + col;
+                    vertices[index] = direction;
+                    normals[index] = direction;
+                    uvs[index] = new Vector2((float)col / segments,
+                        1.0f - (float)row / rings);
+                }
+            }
+
+            int quadCount = segments * rings;
+            var triangles = new int[quadCount * 6];
+            int t = 0;
+            for (int row = 0; row < rings; row++)
+            {
+                for (int col = 0; col < segments; col++)
+                {
+                    int a = row * columns + col;
+                    int b = a + 1;
+                    int c = a + columns;
+                    int d = c + 1;
+                    triangles[t++] = a;
+                    triangles[t++] = c;
+                    triangles[t++] = b;
+                    triangles[t++] = b;
+                    triangles[t++] = c;
+                    triangles[t++] = d;
+                }
+            }
+
+            var mesh = new Mesh
+            {
+                name = "PlanetSphere",
+                vertices = vertices,
+                normals = normals,
+                uv = uvs,
+                triangles = triangles,
+            };
+            mesh.RecalcBounds();
+            return mesh;
+        }
+    }
+}

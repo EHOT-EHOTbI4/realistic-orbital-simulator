@@ -1,0 +1,79 @@
+using NUnit.Framework;
+using OrbitalSimulator.Core;
+using UnityEngine;
+
+namespace OrbitalSimulator.Tests.EditMode
+{
+    // Визуальная геометрия планет: сфера без шва по долготе, адаптивные
+    // плоскости камеры и переход неба день->космос по высоте.
+    public sealed class PlanetVisualsTests
+    {
+        [Test]
+        public void SphereMesh_HasSeamDuplicatedColumn_AndUnitNormals()
+        {
+            Mesh mesh = PlanetVisuals.CreateSphereMesh(segments: 8, rings: 4);
+
+            // (rings+1) рядов по (segments+1) колонок: последняя колонка
+            // дублирует первую (u=1 против u=0), чтобы текстура не тянулась.
+            Assert.That(mesh.vertexCount, Is.EqualTo(9 * 5));
+
+            Vector2[] uvs = mesh.uv;
+            Assert.That(uvs[0].x, Is.EqualTo(0.0f));
+            Assert.That(uvs[8].x, Is.EqualTo(1.0f));
+            // Северный полюс — верх текстуры (v=1), как полярные шапки.
+            Assert.That(uvs[0].y, Is.EqualTo(1.0f));
+            Assert.That(uvs[mesh.vertexCount - 1].y, Is.EqualTo(0.0f));
+
+            foreach (Vector3 normal in mesh.normals)
+                Assert.That(normal.magnitude, Is.EqualTo(1.0f).Within(1e-4f));
+
+            Assert.That(mesh.triangles.Length, Is.EqualTo(8 * 4 * 6));
+        }
+
+        [Test]
+        public void SphereMesh_RejectsDegenerateSegmentCounts()
+        {
+            Assert.Throws<System.ArgumentOutOfRangeException>(
+                () => PlanetVisuals.CreateSphereMesh(segments: 2, rings: 4));
+            Assert.Throws<System.ArgumentOutOfRangeException>(
+                () => PlanetVisuals.CreateSphereMesh(segments: 8, rings: 1));
+        }
+
+        [Test]
+        public void NearPlane_ClampsBetweenSurfaceAndOrbit()
+        {
+            // У поверхности камера почти вплотную к ракете.
+            Assert.That(PlanetVisuals.ComputeNearPlane(0.0), Is.EqualTo(0.08));
+            Assert.That(PlanetVisuals.ComputeNearPlane(100.0), Is.EqualTo(0.2));
+
+            // На орбите ближняя плоскость уходит далеко — глубина до планеты
+            // и обратно остаётся разрешимой при огромной дальней плоскости.
+            Assert.That(PlanetVisuals.ComputeNearPlane(400_000.0), Is.EqualTo(800.0));
+            Assert.That(PlanetVisuals.ComputeNearPlane(1e9), Is.EqualTo(2000.0));
+        }
+
+        [Test]
+        public void SpaceMix_LowAltitudeDaySky_HighAltitudeStars()
+        {
+            Assert.That(PlanetVisuals.SpaceMixForAltitude(0.0), Is.EqualTo(0.0));
+            Assert.That(PlanetVisuals.SpaceMixForAltitude(8_000.0), Is.EqualTo(0.0));
+            Assert.That(PlanetVisuals.SpaceMixForAltitude(120_000.0), Is.EqualTo(1.0));
+            Assert.That(PlanetVisuals.SpaceMixForAltitude(1_000_000.0), Is.EqualTo(1.0));
+
+            double middle = PlanetVisuals.SpaceMixForAltitude(64_000.0);
+            Assert.That(middle, Is.GreaterThan(0.4).And.LessThan(0.6));
+        }
+
+        [Test]
+        public void AtmosphereShellAltitude_MatchesPhysicsCutoff()
+        {
+            // Оболочка рисуется ровно до cutoff атмосферы из FlightEnvironment:
+            // визуальная граница и физика drag не расходятся.
+            FlightEnvironment earth = FlightEnvironment.Earth;
+            Assert.That(earth.AtmosphereCutoffAltitude, Is.EqualTo(140_000.0));
+            double shellRadius = earth.Radius + earth.AtmosphereCutoffAltitude;
+            Assert.That(shellRadius / earth.Radius,
+                Is.GreaterThan(1.0).And.LessThan(1.03));
+        }
+    }
+}
