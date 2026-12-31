@@ -122,10 +122,30 @@ namespace OrbitalSimulator.Tests.PlayMode
                 Assert.That(gameplay.Rocket.Velocity.Length, Is.GreaterThan(0.0));
                 Assert.That(gameplay.Assembly.Attitude.AngularVelocity.Length, Is.GreaterThan(0.0));
 
+                // Визуализация ракеты строится по деталям сборки: по одному
+                // дочернему примитиву на каждую физическую деталь.
+                Transform vesselVisual = gameplay.GetComponent<OrbitalGame>().VesselVisual;
+                Assert.That(vesselVisual.childCount, Is.EqualTo(gameplay.Assembly.Parts.Count));
+
+                DoubleVector3 forwardBeforeSeparation = gameplay.Assembly.Attitude.Forward;
                 int partsBefore = gameplay.Assembly.Parts.Count;
                 Assert.That(gameplay.SeparateStage(), Is.True);
                 Assert.That(gameplay.SeparationController.SeparatedStages.Count, Is.EqualTo(1));
                 Assert.That(gameplay.Assembly.Parts.Count, Is.LessThan(partsBefore));
+
+                // Отброшенная ступень уходит назад вдоль оси корпуса,
+                // а не в сторону остающейся ракеты.
+                SeparatedStage separated = gameplay.SeparationController.SeparatedStages[0];
+                DoubleVector3 relativeVelocity = separated.Velocity - gameplay.Rocket.Velocity;
+                Assert.That(
+                    DoubleVector3.Dot(relativeVelocity, forwardBeforeSeparation),
+                    Is.LessThan(0.0));
+                Assert.That(gameplay.SeparatedStageVisualCount, Is.EqualTo(1));
+
+                // Старые дочерние примитивы уничтожаются отложенно (Destroy):
+                // после кадра визуализация соответствует уменьшенной сборке.
+                yield return null;
+                Assert.That(vesselVisual.childCount, Is.EqualTo(gameplay.Assembly.Parts.Count));
             }
             finally
             {
@@ -248,6 +268,68 @@ namespace OrbitalSimulator.Tests.PlayMode
                 Assert.That(gameplay.ManeuverExecutor.RemainingDeltaV, Is.LessThan(0.5));
                 Assert.That(gameplay.ManeuverExecutor.TotalAppliedDeltaV.Y,
                     Is.EqualTo(40.0).Within(3.0));
+            }
+            finally
+            {
+                Time.timeScale = 1.0f;
+                if (gameplay != null && gameplay.AstronautVisual != null)
+                    Object.DestroyImmediate(gameplay.AstronautVisual.gameObject);
+                OrbitalGame orbital = host.GetComponent<OrbitalGame>();
+                if (orbital != null && orbital.VesselVisual != null)
+                    Object.DestroyImmediate(orbital.VesselVisual.gameObject);
+                Object.DestroyImmediate(host);
+            }
+
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator RocketGameplay_EvaRocketKeepsFlyingAndAstronautCoastsWithIt()
+        {
+            var host = new GameObject("Rocket gameplay inertial EVA test");
+            RocketGameplay gameplay = null;
+            try
+            {
+                gameplay = host.AddComponent<RocketGameplay>();
+                yield return null;
+
+                // Круговая орбита 400 км, нос уже направлен по скорости.
+                double radius = OrbitalGame.EarthRadius + 400_000.0;
+                double circularSpeed = System.Math.Sqrt(
+                    gameplay.Environment.GravitationalParameter / radius);
+                gameplay.Rocket.SetKinematics(
+                    new DoubleVector3(radius, 0.0, 0.0),
+                    new DoubleVector3(0.0, circularSpeed, 0.0));
+                gameplay.Assembly.Attitude.SetState(
+                    DoubleQuaternion.LookRotation(
+                        new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(1.0, 0.0, 0.0)),
+                    DoubleVector3.Zero);
+
+                Assert.That(gameplay.Undock(), Is.True);
+                Assert.That(gameplay.Session.Mode, Is.EqualTo(GameplayMode.Eva));
+                Assert.That(gameplay.Session.EvaVelocity.Length, Is.EqualTo(0.0).Within(1e-9));
+
+                DoubleVector3 rocketBefore = gameplay.Rocket.Position;
+                DoubleVector3 astronautBefore = gameplay.Session.AstronautPosition;
+
+                // В EVA ракета продолжает лететь тем же интегратором:
+                // AdvanceSimulation больше не пропускает шаг ракеты.
+                gameplay.AdvanceSimulation(5.0);
+
+                Assert.That(
+                    DoubleVector3.Distance(gameplay.Rocket.Position, rocketBefore),
+                    Is.GreaterThan(10_000.0),
+                    "rocket must keep flying during EVA");
+                Assert.That(
+                    DoubleVector3.Distance(gameplay.Session.AstronautPosition, astronautBefore),
+                    Is.GreaterThan(10_000.0),
+                    "astronaut must coast inertially with the rocket");
+                // Рядом и почти без относительной скорости: стыковка разрешена.
+                Assert.That(gameplay.Session.EvaOffset.Length, Is.LessThan(10.0));
+                Assert.That(gameplay.Session.EvaVelocity.Length, Is.LessThan(0.5));
+                Assert.That(gameplay.Session.CanDock, Is.True);
+                Assert.That(gameplay.Dock(), Is.True);
+                Assert.That(gameplay.Session.Mode, Is.EqualTo(GameplayMode.RocketInterior));
             }
             finally
             {

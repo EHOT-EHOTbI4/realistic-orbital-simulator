@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -8,7 +9,8 @@ namespace OrbitalSimulator.Core
     /// <summary>
     /// Playable controls for the launch scene: physical rocket assembly,
     /// attitude/SAS/gimbal control, staging, trajectory visualisation,
-    /// maneuver nodes, cockpit/exterior and local EVA/docking.
+    /// maneuver nodes, cockpit/exterior and inertial EVA/docking
+    /// (the rocket keeps flying while the astronaut is outside).
     /// </summary>
     [RequireComponent(typeof(OrbitalGame))]
     [DisallowMultipleComponent]
@@ -34,6 +36,11 @@ namespace OrbitalSimulator.Core
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
         private StringBuilder hud = new StringBuilder(1024);
+        // Инерциальное ускорение ранца на текущий кадр; локальная команда
+        // клавиш преобразуется через ориентацию корпуса в ReadEvaAcceleration.
+        private DoubleVector3 evaJetpackAcceleration = DoubleVector3.Zero;
+        // Хост-объекты визуализации отделившихся ступеней (по одному на ступень).
+        private readonly List<Transform> separatedStageVisuals = new List<Transform>();
 
         public bool IsInitialized => initialized;
         public RocketFlightState Rocket => rocket;
@@ -45,6 +52,9 @@ namespace OrbitalSimulator.Core
         public ManeuverPlanner ManeuverPlanner => maneuverPlanner;
         public ManeuverExecutor ManeuverExecutor => maneuverExecutor;
         public TrajectoryRenderer TrajectoryRenderer => trajectoryRenderer;
+
+        /// <summary>Сколько отделившихся ступеней сейчас имеет визуализацию в сцене.</summary>
+        public int SeparatedStageVisualCount => separatedStageVisuals.Count;
 
         private void Awake()
         {
@@ -58,13 +68,13 @@ namespace OrbitalSimulator.Core
             try
             {
                 HandleInput();
-                if (session.Mode != GameplayMode.Eva)
-                {
-                    double seconds = orbitalGame.WarpController != null
-                        ? orbitalGame.WarpController.FrameSimulationSeconds(Time.unscaledDeltaTime)
-                        : Math.Min(Time.unscaledDeltaTime, MaxFrameSimulationSeconds);
-                    AdvanceRocket(seconds);
-                }
+                // Ракета интегрируется всегда — в том числе в EVA: астронавт
+                // является независимым телом, а не «пассивным оффсетом»,
+                // и корабль нельзя замораживать на время выхода наружу.
+                double seconds = orbitalGame.WarpController != null
+                    ? orbitalGame.WarpController.FrameSimulationSeconds(Time.unscaledDeltaTime)
+                    : Math.Min(Time.unscaledDeltaTime, MaxFrameSimulationSeconds);
+                AdvancePhysics(seconds);
                 SyncVisuals();
             }
             catch (Exception exception)
@@ -77,9 +87,13 @@ namespace OrbitalSimulator.Core
         public bool Undock()
         {
             EnsureInitialized();
-            if (!allowEva || !session.Undock(true)) return false;
+            // Астронавт стартует с инерциальной скоростью летящей ракеты,
+            // поэтому относительная скорость в момент выхода равна нулю.
+            if (!allowEva || !session.Undock(true, rocket.Position, rocket.Velocity, assembly.Attitude.Orientation))
+                return false;
             rocket.Shutdown();
             rocket.SetThrottle(0.0);
+            evaJetpackAcceleration = DoubleVector3.Zero;
             SyncVisuals();
             return true;
         }
@@ -97,16 +111,23 @@ namespace OrbitalSimulator.Core
             EnsureInitialized();
             if (seconds < 0.0 || double.IsNaN(seconds) || double.IsInfinity(seconds))
                 throw new ArgumentOutOfRangeException(nameof(seconds));
-            if (session.Mode != GameplayMode.Eva) AdvanceRocket(seconds);
+            AdvancePhysics(seconds);
             SyncVisuals();
         }
 
         public bool SeparateStage()
         {
             EnsureInitialized();
-            DoubleVector3 impulse = assembly.Attitude.Forward * 8000.0;
+            // Импульс в контроллере прикладывается к отбрасываемой ступени.
+            // Ступень уходит назад вдоль оси корпуса (против направления носа),
+            // остающаяся ракета получает равный противоположный импульс вперёд.
+            // Раньше здесь ошибочно передавался импульс вдоль носа, и ступень
+            // ускорялась в сторону остающейся ракеты.
+            DoubleVector3 impulse = assembly.Attitude.Forward * -8000.0;
             SeparatedStage stage = separationController.Separate(rocket, impulse);
             if (stage == null) return false;
+            CreateSeparatedStageVisual(stage);
+            RebuildVehicleVisuals();
             SyncVisuals();
             return true;
         }
@@ -213,6 +234,9 @@ namespace OrbitalSimulator.Core
                     orbitalGame.WarpController.SetWarp(1.0f);
             }
             Time.timeScale = 1.0f;
+            evaJetpackAcceleration = DoubleVector3.Zero;
+            ClearSeparatedStageVisuals();
+            RebuildVehicleVisuals();
         }
 
         private void EnsureInitialized()
@@ -269,9 +293,12 @@ namespace OrbitalSimulator.Core
             if (session.Mode == GameplayMode.Eva)
             {
                 if (keyboard[Key.E].wasPressedThisFrame) Dock();
-                session.MoveEva(ReadEvaAcceleration(), controlDelta);
+                // Только запоминаем инерциальное ускорение ранца на этот кадр;
+                // сам шаг EVA выполняется в том же подшаге, что и шаг ракеты.
+                evaJetpackAcceleration = ReadEvaAcceleration();
                 return;
             }
+            evaJetpackAcceleration = DoubleVector3.Zero;
 
             AttitudeControls controls = rocket.AttitudeControls;
             if (keyboard[Key.I].isPressed) controls.Pitch -= controlDelta * 1.5;
@@ -310,23 +337,38 @@ namespace OrbitalSimulator.Core
             }
         }
 
+        /// <summary>
+        /// Команда ранца в локальной системе корпуса, преобразованная
+        /// в инерциальную систему через физическую ориентацию ракеты.
+        /// Локальные оси корпуса: +X вправо, +Y к носу (тяга), +Z «вверх» корпуса.
+        /// Раскладка клавиш сохранена прежней: W/S — вдоль +Z корпуса,
+        /// A/D — вдоль +X, Space/Q — вдоль +Y (к носу/сзади).
+        /// </summary>
         private DoubleVector3 ReadEvaAcceleration()
         {
-            if (orbitalGame.VesselVisual == null) return DoubleVector3.Zero;
+            if (assembly == null) return DoubleVector3.Zero;
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null) return DoubleVector3.Zero;
-            Vector3 direction = Vector3.zero;
-            if (keyboard[Key.W].isPressed) direction += Vector3.forward;
-            if (keyboard[Key.S].isPressed) direction -= Vector3.forward;
-            if (keyboard[Key.A].isPressed) direction -= Vector3.right;
-            if (keyboard[Key.D].isPressed) direction += Vector3.right;
-            if (keyboard[Key.Space].isPressed) direction += Vector3.up;
-            if (keyboard[Key.Q].isPressed) direction -= Vector3.up;
-            if (direction.sqrMagnitude <= 0.001f) return DoubleVector3.Zero;
-            return DoubleVector3.FromVector3(direction.normalized) * Mathf.Max(0.1f, evaAcceleration);
+
+            DoubleVector3 local = DoubleVector3.Zero;
+            if (keyboard[Key.W].isPressed) local += new DoubleVector3(0.0, 0.0, 1.0);
+            if (keyboard[Key.S].isPressed) local -= new DoubleVector3(0.0, 0.0, 1.0);
+            if (keyboard[Key.A].isPressed) local -= new DoubleVector3(1.0, 0.0, 0.0);
+            if (keyboard[Key.D].isPressed) local += new DoubleVector3(1.0, 0.0, 0.0);
+            if (keyboard[Key.Space].isPressed) local += new DoubleVector3(0.0, 1.0, 0.0);
+            if (keyboard[Key.Q].isPressed) local -= new DoubleVector3(0.0, 1.0, 0.0);
+            if (local.LengthSquared <= 0.001) return DoubleVector3.Zero;
+
+            DoubleVector3 inertial = assembly.Attitude.Orientation.Rotate(local.Normalized);
+            return inertial * Math.Max(0.1, evaAcceleration);
         }
 
-        private void AdvanceRocket(double requestedSeconds)
+        /// <summary>
+        /// Единый физический шаг: ракета (манёвры, тяга, ориентация, отделение
+        /// ступеней) и, в EVA, астронавт интегрируются в одних и тех же
+        /// подшагах. Ракета никогда не замораживается на время EVA.
+        /// </summary>
+        private void AdvancePhysics(double requestedSeconds)
         {
             if (requestedSeconds <= 0.0 || double.IsNaN(requestedSeconds) ||
                 double.IsInfinity(requestedSeconds)) return;
@@ -370,6 +412,18 @@ namespace OrbitalSimulator.Core
                     maneuverEngaged = false;
                 }
                 separationController.AdvanceStages(environment, step, 0.05);
+                if (session.Mode == GameplayMode.Eva)
+                {
+                    // Шаг EVA получает состояние ракеты после её подшага;
+                    // гравитацию астронавт считает в своей собственной точке,
+                    // поэтому приливная разница возникает естественно,
+                    // а не добавляется вручную.
+                    session.AdvanceEva(
+                        environment,
+                        new OrbitalState(rocket.Position, rocket.Velocity),
+                        evaJetpackAcceleration,
+                        step);
+                }
                 ConstrainToSurface();
             }
             orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
@@ -390,6 +444,126 @@ namespace OrbitalSimulator.Core
             {
                 rocket.Shutdown();
             }
+        }
+
+        // ------------------------------------------------------------------
+        // Визуализация сборки по физическим деталям (smoke-уровень графики:
+        // примитивы, но каждый примитив соответствует реальной детали
+        // RocketAssembly с её позицией и размером из физической модели).
+        // Полноценные PBR-модели и HDRP-ассеты остаются отдельным этапом.
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Строит/перестраивает дочерние примитивы ракеты по деталям сборки.
+        /// Вызывается при инициализации и после каждого отделения ступени,
+        /// поэтому отброшенная секция исчезает с ракеты в тот же момент.
+        /// </summary>
+        private void RebuildVehicleVisuals()
+        {
+            if (orbitalGame == null || orbitalGame.VesselVisual == null || assembly == null) return;
+
+            Transform vessel = orbitalGame.VesselVisual;
+            vessel.localScale = Vector3.one;
+            Renderer vesselRenderer = vessel.GetComponent<Renderer>();
+            if (vesselRenderer != null) vesselRenderer.enabled = false;
+
+            for (int i = vessel.childCount - 1; i >= 0; i--)
+                Destroy(vessel.GetChild(i).gameObject);
+
+            BuildAssemblyVisuals(assembly, vessel);
+        }
+
+        private void CreateSeparatedStageVisual(SeparatedStage stage)
+        {
+            if (stage == null) return;
+            var host = new GameObject("Separated Stage " + stage.Name);
+            host.transform.SetParent(transform, false);
+            BuildAssemblyVisuals(stage.Assembly, host.transform);
+            separatedStageVisuals.Add(host.transform);
+            SynchronizeSeparatedStageVisuals();
+        }
+
+        private void ClearSeparatedStageVisuals()
+        {
+            foreach (Transform visual in separatedStageVisuals)
+            {
+                if (visual != null) Destroy(visual.gameObject);
+            }
+            separatedStageVisuals.Clear();
+        }
+
+        private void SynchronizeSeparatedStageVisuals()
+        {
+            if (separationController == null || orbitalGame == null ||
+                orbitalGame.OriginController == null) return;
+
+            int count = Math.Min(separatedStageVisuals.Count, separationController.SeparatedStages.Count);
+            for (int i = 0; i < count; i++)
+            {
+                Transform visual = separatedStageVisuals[i];
+                if (visual == null) continue;
+                SeparatedStage stage = separationController.SeparatedStages[i];
+                visual.position = orbitalGame.OriginController.WorldToLocalFloat(stage.Position);
+                visual.rotation = stage.Assembly.Attitude.Orientation.ToUnity();
+                visual.gameObject.SetActive(!stage.Impacted);
+            }
+        }
+
+        private static void BuildAssemblyVisuals(RocketAssembly source, Transform parent)
+        {
+            foreach (RocketPart part in source.Parts)
+            {
+                PrimitiveType primitive = PrimitiveForPart(part);
+                GameObject partObject = GameObject.CreatePrimitive(primitive);
+                partObject.name = "Part_" + part.Name;
+
+                Transform partTransform = partObject.transform;
+                partTransform.SetParent(parent, false);
+                // Локальные оси корпуса совпадают с локальными осями Unity-объекта:
+                // X — вправо, Y — к носу, Z — «вверх» корпуса.
+                partTransform.localPosition = new Vector3(
+                    (float)part.PositionLocal.X,
+                    (float)part.PositionLocal.Y,
+                    (float)part.PositionLocal.Z);
+                partTransform.localRotation = Quaternion.identity;
+                partTransform.localScale = ScaleForPart(part, primitive);
+
+                Collider collider = partObject.GetComponent<Collider>();
+                if (collider != null) collider.enabled = false;
+            }
+        }
+
+        private static PrimitiveType PrimitiveForPart(RocketPart part)
+        {
+            switch (part.Type)
+            {
+                case RocketPartType.LiquidEngine:
+                case RocketPartType.SolidBoosters:
+                    return PrimitiveType.Cone;
+                case RocketPartType.CommandModule:
+                    return PrimitiveType.Capsule;
+                case RocketPartType.RcsThruster:
+                case RocketPartType.ReactionWheel:
+                case RocketPartType.Payload:
+                    return PrimitiveType.Cube;
+                default:
+                    return PrimitiveType.Cylinder;
+            }
+        }
+
+        private static Vector3 ScaleForPart(RocketPart part, PrimitiveType primitive)
+        {
+            DoubleVector3 size = part.SizeMeters;
+            // Цилиндр, конус и капсула в Unity имеют высоту 2 и диаметр 1.
+            float heightScale = primitive == PrimitiveType.Cylinder ||
+                                primitive == PrimitiveType.Cone ||
+                                primitive == PrimitiveType.Capsule
+                ? 0.5f
+                : 1.0f;
+            return new Vector3(
+                Mathf.Max(0.01f, (float)size.X),
+                Mathf.Max(0.01f, (float)size.Y * heightScale),
+                Mathf.Max(0.01f, (float)size.Z));
         }
 
         private void ConstrainToSurface()
@@ -417,11 +591,15 @@ namespace OrbitalSimulator.Core
                 astronautVisual.gameObject.SetActive(eva);
                 if (eva)
                 {
-                    Vector3 localOffset = new Vector3(
-                        (float)session.EvaOffset.X, (float)session.EvaOffset.Y, (float)session.EvaOffset.Z);
-                    astronautVisual.position = vessel.position + vessel.TransformDirection(localOffset);
+                    // Астронавт — независимое инерциальное тело: его мировая
+                    // позиция берётся из double-precision состояния через
+                    // FloatingOrigin, а не из локального оффсета ракеты.
+                    astronautVisual.position =
+                        orbitalGame.OriginController.WorldToLocalFloat(session.AstronautPosition);
+                    astronautVisual.rotation = vessel.rotation;
                 }
             }
+            SynchronizeSeparatedStageVisuals();
             if (trajectoryRenderer != null)
             {
                 trajectoryRenderer.Render(
@@ -537,18 +715,20 @@ namespace OrbitalSimulator.Core
                .Append("  THRUST: ").Append(assembly.CurrentAvailableThrustN.ToString("F0")).Append(" N")
                .Append("  SEPARATED: ").Append(separationController.SeparatedStages.Count).Append('\n');
             hud.Append("EVA OFFSET: ").Append(session.EvaOffset.Length.ToString("F1"))
-               .Append(" m  DOCK: ").Append(session.CanDock ? "YES" : "NO")
+               .Append(" m  EVA REL V: ").Append(session.EvaVelocity.Length.ToString("F1"))
+               .Append(" m/s  DOCK: ").Append(session.CanDock ? "YES" : "NO")
                .Append("  NODES: ").Append(maneuverPlanner.Nodes.Count)
                .Append("  DV PLAN: ").Append(maneuverPlanner.TotalDeltaVMagnitude.ToString("F0")).Append(" m/s")
                .Append("  MNVR: ").Append(maneuverExecutor.Status)
                .Append('/').Append(maneuverExecutor.RemainingDeltaV.ToString("F0")).Append(" m/s");
 
-            GUI.Box(new Rect(10.0f, 10.0f, 640.0f, 240.0f), string.Empty);
-            GUI.Label(new Rect(20.0f, 20.0f, 620.0f, 220.0f), hud.ToString());
+            GUI.Box(new Rect(10.0f, 10.0f, 760.0f, 240.0f), string.Empty);
+            GUI.Label(new Rect(20.0f, 20.0f, 740.0f, 220.0f), hud.ToString());
             GUI.Label(
-                new Rect(10.0f, 260.0f, 980.0f, 70.0f),
+                new Rect(10.0f, 260.0f, 980.0f, 90.0f),
                 "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero controls | V SAS\n" +
-                "F cockpit/exterior | E EVA/dock | G add node | ,/. warp | R reset");
+                "F cockpit/exterior | E EVA/dock | G add node | ,/. warp | R reset\n" +
+                "EVA: WASD + SPACE/Q jetpack (inertial) | dock needs <=5 m and <=0.5 m/s relative");
         }
     }
 }

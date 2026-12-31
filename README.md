@@ -5,17 +5,24 @@
 только реальные астрономические названия (Земля, Луна, Марс, Солнце) и нейтральные
 инженерные обозначения деталей.
 
-> Статус: **Stage 1 Foundation + Stage 2 orbital physics foundation**.
-> Main `387ca7b` прошёл CI run `52670672982`: static validation, EditMode
-> (`32/32`), PlayMode (`5/5`) и StandaloneWindows64 build. Физика взлёта
+> Статус: **Stage 1 Foundation + Stage 2 orbital physics foundation + Phase 2/3
+> (ориентация, сборка, отделение ступеней, манёвровые узлы)**.
+> Main `bc0ae91` прошёл CI run `52722317878`: static validation, EditMode
+> (`54/54`), PlayMode (`8/8`) и StandaloneWindows64 build. Физика взлёта
 > интегрируется RK4 в `FlightEnvironment` (гравитация, вращающаяся атмосфера,
 > сопротивление, расход топлива), time warp не масштабирует `Time.timeScale`,
 > а лимитируется бюджетом подшагов; HUD показывает реальные орбитальные и
-> ракетные параметры. Это ещё не полный симулятор: EVA по-прежнему замораживает
-> ракету, ступени не разделяются физически, нет планет, PBR-ассетов и
-> однократного HDRP Wizard в Editor. Отчёты: [Docs/AuditReport.md](Docs/AuditReport.md),
+> ракетные параметры. Текущий инкремент (ветка `phase4-inertial-eva`):
+> инерциальный EVA — астронавт является независимым телом, ракета продолжает
+> лететь во время EVA, стыковка требует расстояние ≤5 м и относительную
+> скорость ≤0,5 м/с; исправлено направление импульса отделения ступени,
+> визуализация ракеты строится по физическим деталям сборки.
+> Это ещё не полный симулятор: нет планет, PBR-ассетов, собственной ориентации
+> астронавта, сохранений и однократного HDRP Wizard в Editor.
+> Отчёты: [Docs/AuditReport.md](Docs/AuditReport.md),
 > [Docs/Phase1FoundationReport.md](Docs/Phase1FoundationReport.md),
-> [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
+> [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md),
+> [Docs/InertialEvaReport.md](Docs/InertialEvaReport.md).
 > Дорожная карта: [Docs/ROADMAP.md](Docs/ROADMAP.md).
 > Полное руководство для передачи проекта: [Docs/GameManual.md](Docs/GameManual.md).
 
@@ -24,13 +31,26 @@
 - Unity `6000.7.0f1`, HDRP `17.7.0`.
 - Input System и Timeline `6.7.0` — версии, поставляемые с Unity 6.7.
 - Целевая платформа CI: `StandaloneWindows64`; backend — Mono.
-- Double-precision орбитальная математика (`DoubleVector3`), Floating Origin,
-  two-body propagation, Keplerian elements, drag/RK4 и N-body foundations;
-  `FlightEnvironment` + `RocketFlightState` (RK4, гравитация, вращающаяся
-  атмосфера, расход топлива, Δv/TWR), `TimeController` с бюджетом подшагов,
-  `TrajectoryPrediction` и физическая телеметрия в LaunchScene.
-  Полноценное управление ориентацией, manoeuvre nodes и EVA в инерциальной
-  системе отсчёта ещё pending.
+- Double-precision орбитальная математика (`DoubleVector3`, `DoubleQuaternion`),
+  Floating Origin, two-body propagation, Keplerian elements, drag/RK4 и N-body
+  foundations; `FlightEnvironment` + `RocketFlightState` (RK4, гравитация,
+  вращающаяся атмосфера, расход топлива, Δv/TWR), `TimeController` с бюджетом
+  подшагов, `TrajectoryPrediction` и физическая телеметрия в LaunchScene.
+- Физическая сборка ракеты (`RocketAssembly`, `RocketPart`, `EngineModel`):
+  массы, центр масс, инерция, общие баки ступеней, последовательное
+  распределение топлива между двигателями; физическое отделение ступеней
+  (`StageSeparationController`) с сохранением импульса.
+- Ориентация и управление: Эйлерова динамика твёрдого тела
+  (`RocketAttitudeState`), контроллер RCS/маховиков/кардана двигателя
+  (`RocketAttitudeController`), SAS (`SASController`) с режимами и целью-оверлеем
+  для манёвров.
+- Манёвровые узлы: планирование (`ManeuverPlanner`, `ManeuverNode`, Hohmann),
+  исполнение реальными двигателями и топливом с предполётной проверкой
+  (`ManeuverExecutor`), рендер предсказанной и запланированной траекторий
+  (`TrajectoryRenderer`).
+- Инерциальный EVA (`GameplaySession`): астронавт — независимое тело под
+  гравитацией и сопротивлением атмосферы, ракета летит одновременно,
+  стыковка по расстоянию и относительной скорости.
 - Input System backend явно включён через `activeInputHandler: 1`.
 - Git LFS для моделей, текстур и аудио.
 - GitHub Actions + GameCI для EditMode/PlayMode-тестов и Windows-сборки.
@@ -42,10 +62,14 @@ Assets/
   _Project/
     Editor/       BuildScript (CI entry point, explicit failure exit code)
     Scenes/       LaunchScene
-    Scripts/Core/ DoubleVector3, FloatingOrigin, TimeController,
+    Scripts/Core/ DoubleVector3, DoubleQuaternion, FloatingOrigin, TimeController,
                   TwoBodyPropagator, OrbitalElements, AtmosphericDrag, NBodyIntegrator,
-                  OrbitalFlightModel, OrbitalGame, GameBootstrap,
-                  RocketFlightState, GameplaySession, RocketGameplay
+                  OrbitalFlightModel, OrbitalGame, GameBootstrap, FlightEnvironment,
+                  RocketFlightState, RocketAssembly, RocketPart, EngineModel,
+                  RocketAttitudeState, RocketAttitudeController, SASController,
+                  StageSeparationController, ManeuverNode, ManeuverPlanner,
+                  ManeuverExecutor, TrajectoryPrediction, TrajectoryRenderer,
+                  GameplaySession, RocketGameplay
     Tests/EditMode/ Orbital mechanics, flight model + gameplay state tests
     Tests/PlayMode/ Floating-origin, runner + OrbitalGame/gameplay smoke tests
     Models/ Textures/ Materials/ Prefabs/ VFX/ Audio/ UI/
@@ -68,18 +92,23 @@ Docs/ROADMAP.md
    generated asset в `Project Settings > Graphics` и `Quality`.
    Подробности: `Assets/Settings/HDRP/README.md`.
 
-### Playable smoke controls
+### Управление в LaunchScene
 
-В LaunchScene после запуска доступны простые keyboard controls и IMGUI HUD:
+В LaunchScene после запуска доступны клавиатурное управление и IMGUI HUD:
 
-- `W` / `S` — throttle вверх/вниз; `Space` — engine; `T` — staging.
-- `F` — cockpit/exterior; `E` — undock/EVA и docking рядом с ракетой.
+- `W` / `S` — throttle вверх/вниз; `Space` — двигатель вкл/выкл; `T` — отделение ступени.
+- `I` / `K`, `J` / `L`, `U` / `O` — pitch/yaw/roll; `B` — обнулить команды ориентации; `V` — цикл режимов SAS.
+- `G` — добавить манёвровый узел (+100 м/с про-град через 60 с).
+- `F` — cockpit/exterior; `E` — выход в EVA / стыковка.
 - `,` / `.` — уменьшить/увеличить time warp (физика с бюджетом подшагов).
-- В EVA `WASD` движут astronaut в локальных осях ракеты, `Space` / `Q` — up/down.
-- `R` — сброс smoke flight.
+- В EVA `WASD` и `Space`/`Q` работают ранцем вдоль локальных осей корпуса,
+  но движение считается в инерциальной системе: ракета продолжает лететь,
+  астронавт летит рядом под той же гравитацией. Стыковка (`E`) разрешена
+  только при расстоянии ≤5 м и относительной скорости ≤0,5 м/с (HUD: `EVA REL V`).
+- `R` — сброс полёта.
 
-Это локальный smoke loop: во время EVA состояние ракеты удерживается. Полный
-отчёт и границы инкремента: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md).
+Полный отчёт о smoke-инкременте: [Docs/GameplaySmokeReport.md](Docs/GameplaySmokeReport.md);
+об инкременте инерциального EVA: [Docs/InertialEvaReport.md](Docs/InertialEvaReport.md).
 
 ### Статическая проверка без Unity
 
