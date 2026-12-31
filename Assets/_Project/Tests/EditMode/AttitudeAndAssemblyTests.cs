@@ -235,9 +235,9 @@ namespace OrbitalSimulator.Tests.EditMode
             // разгонял бы покоящуюся ракету на восток вместо покоя.
             var assembly = RocketAssembly.CreateStarterVehicle(
                 DoubleQuaternion.LookRotation(
-                    new DoubleVector3(0.0, 0.0, 1.0), new DoubleVector3(0.0, 1.0, 0.0)));
+                    new DoubleVector3(0.0, 1.0, 0.0), new DoubleVector3(0.0, 0.0, 1.0)));
             var rocket = new RocketFlightState(
-                new DoubleVector3(0.0, 0.0, EarthRadius + 100.0),
+                new DoubleVector3(0.0, EarthRadius + 100.0, 0.0),
                 DoubleVector3.Zero,
                 assembly.DryMassKg, assembly.TotalPropellantKg,
                 900_000.0, 300.0, 2, assembly.BallisticCoefficient)

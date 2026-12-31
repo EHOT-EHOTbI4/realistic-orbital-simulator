@@ -45,12 +45,20 @@ namespace OrbitalSimulator.Tests.EditMode
         public void FlightEnvironment_AtmosphereCoRotatesWithBody()
         {
             FlightEnvironment earth = FlightEnvironment.Earth;
-            DoubleVector3 velocity = earth.AtmosphereVelocity(
+            // Ось вращения — +Y: на экваторе (+X) атмосфера идёт в -Z,
+            // а на полюсе спавна (+Y) неподвижна.
+            DoubleVector3 equatorVelocity = earth.AtmosphereVelocity(
                 new DoubleVector3(earth.Radius, 0.0, 0.0));
 
-            Assert.That(velocity.X, Is.EqualTo(0.0).Within(1e-9));
-            Assert.That(velocity.Y, Is.EqualTo(earth.RotationRate * earth.Radius).Within(1e-6));
-            Assert.That(velocity.Z, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(equatorVelocity.X, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(equatorVelocity.Y, Is.EqualTo(0.0).Within(1e-9));
+            Assert.That(equatorVelocity.Z,
+                Is.EqualTo(-earth.RotationRate * earth.Radius).Within(1e-6));
+
+            DoubleVector3 poleVelocity = earth.AtmosphereVelocity(
+                new DoubleVector3(0.0, earth.Radius, 0.0));
+
+            Assert.That(poleVelocity.Length, Is.EqualTo(0.0).Within(1e-9));
         }
 
         [Test]
