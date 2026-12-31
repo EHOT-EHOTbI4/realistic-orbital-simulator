@@ -268,6 +268,9 @@ namespace OrbitalSimulator.Core
                 visual.transform.localScale = new Vector3(0.6f, 1.0f, 0.6f);
                 Collider collider = visual.GetComponent<Collider>();
                 if (collider != null) collider.enabled = false;
+                Renderer renderer = visual.GetComponent<Renderer>();
+                if (renderer != null)
+                    renderer.sharedMaterial = SmokeMaterial(new Color(0.92f, 0.94f, 0.97f));
                 astronautVisual = visual.transform;
             }
             astronautVisual.gameObject.SetActive(false);
@@ -530,6 +533,52 @@ namespace OrbitalSimulator.Core
 
                 Collider collider = partObject.GetComponent<Collider>();
                 if (collider != null) collider.enabled = false;
+
+                Renderer renderer = partObject.GetComponent<Renderer>();
+                if (renderer != null) renderer.sharedMaterial = SmokeMaterial(PartColor(part));
+            }
+        }
+
+        // Дефолтный материал примитивов в плеере без назначенного HDRP-пайплайна
+        // рендерится малиновым (missing shader) — это было видно на настоящем
+        // скриншоте Linux-билда. Для smoke-визуализации используем шейдер,
+        // который гарантированно попадает в билд (как в TrajectoryRenderer).
+        private static readonly Dictionary<Color, Material> smokeMaterials =
+            new Dictionary<Color, Material>();
+
+        private static Material SmokeMaterial(Color color)
+        {
+            if (!smokeMaterials.TryGetValue(color, out Material material))
+            {
+                Shader shader = Shader.Find("Sprites/Default");
+                if (shader == null) shader = Shader.Find("Unlit/Color");
+                material = shader != null
+                    ? new Material(shader)
+                    : new Material(Shader.Find("Hidden/InternalErrorShader"));
+                if (material.HasProperty("_Color")) material.color = color;
+                smokeMaterials[color] = material;
+            }
+            return material;
+        }
+
+        private static Color PartColor(RocketPart part)
+        {
+            switch (part.Type)
+            {
+                case RocketPartType.LiquidEngine:
+                case RocketPartType.SolidBoosters:
+                    return new Color(0.32f, 0.36f, 0.42f);
+                case RocketPartType.Decoupler:
+                    return new Color(0.25f, 0.29f, 0.35f);
+                case RocketPartType.CommandModule:
+                    return new Color(0.92f, 0.88f, 0.78f);
+                case RocketPartType.Payload:
+                    return new Color(0.55f, 0.68f, 0.82f);
+                case RocketPartType.RcsThruster:
+                case RocketPartType.ReactionWheel:
+                    return new Color(0.45f, 0.52f, 0.62f);
+                default:
+                    return new Color(0.80f, 0.84f, 0.88f);
             }
         }
 

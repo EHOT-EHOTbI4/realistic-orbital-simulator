@@ -174,11 +174,18 @@ jobs:
           buildName: StandaloneLinux64
           buildMethod: OrbitalSimulator.Editor.BuildScript.BuildLinux64
 
+      # IL2CPP кладёт отладочный backup (GameAssembly.debug ~390 МБ) в папку
+      # *_BackUpThisFolder_ButDontShipItWithYourGame — её нельзя поставлять.
+      - name: Remove IL2CPP debug backup folder
+        run: find build -type d -name "*BackUpThisFolder*" -exec rm -rf {} +
+
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
           name: Linux-${{ github.event.pull_request.number || github.ref_name }}
-          path: build/
+          path: |
+            build/
+            !build/**/*BackUpThisFolder*/
           if-no-files-found: error
           retention-days: 30
 
