@@ -133,10 +133,59 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  build-linux:
+    name: Build StandaloneLinux64
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ env.UNITY_VERSION }}-StandaloneLinux64-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-${{ env.UNITY_VERSION }}-StandaloneLinux64-
+            Library-${{ env.UNITY_VERSION }}-
+
+      - name: Build Linux player
+        uses: game-ci/unity-builder@v6.0.1
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: StandaloneLinux64
+          # Use the same CLI as the test job so personal account activation
+          # works without a machine-bound UNITY_LICENSE file.
+          cliVersion: v0.1.86
+          githubToken: ${{ github.token }}
+          # No linux-mono image is published for Unity 6.7 generation 4;
+          # the linux-il2cpp image is the supported Linux builder, and
+          # BuildLinux64 selects the IL2CPP backend explicitly.
+          customImage: unityci/editor:ubuntu-6000.7.0f1-linux-il2cpp-4.0.0
+          projectPath: .
+          buildsPath: build
+          buildName: StandaloneLinux64
+          buildMethod: OrbitalSimulator.Editor.BuildScript.BuildLinux64
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-${{ github.event.pull_request.number || github.ref_name }}
+          path: build/
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -145,15 +194,23 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: Windows-${{ github.event.pull_request.number || github.ref_name }}
-          path: build-output
+          path: build-output-windows
 
-      - name: Zip Windows build
+      - name: Download Linux build
+        uses: actions/download-artifact@v4
+        with:
+          name: Linux-${{ github.event.pull_request.number || github.ref_name }}
+          path: build-output-linux
+
+      - name: Zip builds
         run: |
-          cd build-output
-          zip -r "../OrbitalSimulator-${{ github.ref_name }}-windows64.zip" .
+          (cd build-output-windows && zip -r "../OrbitalSimulator-${{ github.ref_name }}-windows64.zip" .)
+          (cd build-output-linux && zip -r "../OrbitalSimulator-${{ github.ref_name }}-linux64.zip" .)
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: OrbitalSimulator-${{ github.ref_name }}-windows64.zip
+          files: |
+            OrbitalSimulator-${{ github.ref_name }}-windows64.zip
+            OrbitalSimulator-${{ github.ref_name }}-linux64.zip
           generate_release_notes: true
