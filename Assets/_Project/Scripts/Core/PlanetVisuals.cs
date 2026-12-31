@@ -380,7 +380,7 @@ namespace OrbitalSimulator.Core
                 uv = uvs,
                 triangles = triangles,
             };
-            mesh.RecalcBounds();
+            mesh.RecalculateBounds();
             return mesh;
         }
     }
