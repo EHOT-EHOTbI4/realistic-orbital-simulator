@@ -23,7 +23,7 @@ Shader "OrbitalSimulator/Sky"
             Name "Sky"
             Cull Off
             ZWrite Off
-            ZTest LessEqual
+            ZTest LEqual
 
             CGPROGRAM
             #pragma vertex vert

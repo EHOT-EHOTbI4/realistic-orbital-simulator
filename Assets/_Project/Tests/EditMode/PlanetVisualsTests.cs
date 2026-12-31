@@ -31,6 +31,30 @@ namespace OrbitalSimulator.Tests.EditMode
         }
 
         [Test]
+        public void SphereMesh_TrianglesFaceOutward()
+        {
+            // Обратная намотка = невидимая снаружи планета (backface culling):
+            // нормаль каждого треугольника должна смотреть от центра сферы.
+            Mesh mesh = PlanetVisuals.CreateSphereMesh(segments: 16, rings: 12);
+            Vector3[] vertices = mesh.vertices;
+            int[] triangles = mesh.triangles;
+
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                Vector3 a = vertices[triangles[i]];
+                Vector3 b = vertices[triangles[i + 1]];
+                Vector3 c = vertices[triangles[i + 2]];
+                Vector3 geometricNormal = Vector3.Cross(b - a, c - a);
+                if (geometricNormal.sqrMagnitude < 1e-12f) continue; // полюсные вырожденные
+
+                Vector3 centroid = (a + b + c) / 3.0f;
+                Assert.That(Vector3.Dot(geometricNormal.normalized, centroid.normalized),
+                    Is.GreaterThan(0.9f),
+                    $"треугольник {i / 3} смотрит внутрь: dot={Vector3.Dot(geometricNormal.normalized, centroid.normalized)}");
+            }
+        }
+
+        [Test]
         public void SphereMesh_RejectsDegenerateSegmentCounts()
         {
             Assert.Throws<System.ArgumentOutOfRangeException>(

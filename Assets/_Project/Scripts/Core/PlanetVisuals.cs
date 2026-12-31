@@ -364,11 +364,11 @@ namespace OrbitalSimulator.Core
                     int c = a + columns;
                     int d = c + 1;
                     triangles[t++] = a;
-                    triangles[t++] = c;
-                    triangles[t++] = b;
                     triangles[t++] = b;
                     triangles[t++] = c;
+                    triangles[t++] = b;
                     triangles[t++] = d;
+                    triangles[t++] = c;
                 }
             }
 
