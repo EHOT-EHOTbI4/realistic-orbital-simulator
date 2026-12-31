@@ -200,11 +200,15 @@ namespace OrbitalSimulator.Core
             environment = FlightEnvironment.Earth;
             double altitude = launchAltitude >= 0.0 && !double.IsNaN(launchAltitude)
                 ? launchAltitude : 100.0;
-            DoubleVector3 surfacePosition = new DoubleVector3(environment.Radius + altitude, 0.0, 0.0);
-            // Initial inertial attitude: local +Y (thrust) radial outward (+X),
-            // local +Z north (+Z), local +X prograde east (+Y).
+            // Старт у полюса +Y физики: совпадает с «вверх» Unity-сцены и
+            // skybox (+Y мира). На экваторе +X радиаль физики была
+            // перпендикулярна мировому верху неба — горизонт на кадрах
+            // оказывался вертикальным при вертикальной ракете.
+            DoubleVector3 surfacePosition = new DoubleVector3(0.0, environment.Radius + altitude, 0.0);
+            // Initial inertial attitude: local +Y (thrust) radial outward (+Y),
+            // local +Z north (+Z), local +X anti-spin tangent (+X).
             DoubleQuaternion initialOrientation = DoubleQuaternion.LookRotation(
-                new DoubleVector3(1.0, 0.0, 0.0),
+                new DoubleVector3(0.0, 1.0, 0.0),
                 new DoubleVector3(0.0, 0.0, 1.0));
             assembly = RocketAssembly.CreateStarterVehicle(initialOrientation);
             rocket = new RocketFlightState(
