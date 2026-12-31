@@ -139,7 +139,19 @@ namespace OrbitalSimulator.Core
             => RotationVectorTo(target).Length;
 
         public Quaternion ToUnity()
-            => new Quaternion((float)X, (float)Y, (float)Z, (float)W);
+        {
+            // Прямое копирование компонентов между RH-физикой и LH-Unity
+            // переставляет оси: визуальный корпус оказывался повёрнут на
+            // 90° относительно физического (ракета «лежала на боку» при
+            // вертикальном старте). Собираем Unity-поворот через образы
+            // локальных осей: +Z — по образу физики +Z, +Y — как можно
+            // ближе к образу физики +Y (ось корпуса — доминантная).
+            Vector3 localZ = Rotate(new DoubleVector3(0.0, 0.0, 1.0))
+                .ToVector3RelativeTo(DoubleVector3.Zero);
+            Vector3 localY = Rotate(new DoubleVector3(0.0, 1.0, 0.0))
+                .ToVector3RelativeTo(DoubleVector3.Zero);
+            return Quaternion.LookRotation(localZ, localY);
+        }
 
         public static DoubleQuaternion FromUnity(Quaternion q)
             => new DoubleQuaternion(q.x, q.y, q.z, q.w);
