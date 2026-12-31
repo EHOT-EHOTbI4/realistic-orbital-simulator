@@ -83,10 +83,14 @@ namespace OrbitalSimulator.Core
 
         /// <summary>
         /// Velocity of the co-rotating atmosphere at <paramref name="position"/>.
-        /// The rotation axis is +Z in the body's inertial frame.
+        /// The rotation axis is +Y in the body's inertial frame — the same
+        /// axis the vehicle spawns on (physics +Y maps to Unity +Y), so a
+        /// resting rocket at the pole feels no atmosphere drag. (It was +Z
+        /// before the pole spawn moved to +Y, which made drag accelerate a
+        /// resting rocket sideways toward ~465 m/s.)
         /// </summary>
         public DoubleVector3 AtmosphereVelocity(DoubleVector3 position)
-            => new DoubleVector3(-RotationRate * position.Y, RotationRate * position.X, 0.0);
+            => new DoubleVector3(RotationRate * position.Z, 0.0, -RotationRate * position.X);
 
         public double DensityAt(DoubleVector3 position)
         {

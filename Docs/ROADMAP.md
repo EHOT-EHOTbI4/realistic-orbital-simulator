@@ -64,8 +64,10 @@ and neutral engineering part names. No third-party trademarks.
       (по одному примитиву на деталь), полноценные модели/PBR/LOD pending.
       Парашюты и посадочные ноги отсутствуют.
 - [ ] Full PBR sets per material: Albedo, Normal, HDRP Mask Map and Emissive.
-- [ ] Earth/Moon height and albedo maps, seamless star skybox and layered clouds
-      (heavy binaries through Git LFS).
+- [x] Procedural Earth/Moon/Mars albedo, Fresnel atmosphere shells and
+      day-to-space skybox (`PlanetVisuals`, `Tools/generate_planet_textures.py`,
+      heavy binaries through Git LFS).
+- [ ] Height maps, layered clouds and full PBR sets.
 
 ## Stage 4 — VAB and flight UI
 
