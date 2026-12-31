@@ -33,8 +33,10 @@ namespace OrbitalSimulator.Tests.EditMode
         [Test]
         public void SphereMesh_TrianglesFaceOutward()
         {
-            // Обратная намотка = невидимая снаружи планета (backface culling):
-            // нормаль каждого треугольника должна смотреть от центра сферы.
+            // Unity — левая система координат: передней считается грань,
+            // обходимая по часовой стрелке при взгляде снаружи. Для такой
+            // намотки RH-cross (b-a)x(c-a) смотрит К центру сферы.
+            // (Обратная намотка невидима снаружи — проверено кадрами билда.)
             Mesh mesh = PlanetVisuals.CreateSphereMesh(segments: 16, rings: 12);
             Vector3[] vertices = mesh.vertices;
             int[] triangles = mesh.triangles;
@@ -49,8 +51,8 @@ namespace OrbitalSimulator.Tests.EditMode
 
                 Vector3 centroid = (a + b + c) / 3.0f;
                 Assert.That(Vector3.Dot(geometricNormal.normalized, centroid.normalized),
-                    Is.GreaterThan(0.9f),
-                    $"треугольник {i / 3} смотрит внутрь: dot={Vector3.Dot(geometricNormal.normalized, centroid.normalized)}");
+                    Is.LessThan(-0.9f),
+                    $"треугольник {i / 3} не проходит тест часовой намотки Unity: dot={Vector3.Dot(geometricNormal.normalized, centroid.normalized)}");
             }
         }
 

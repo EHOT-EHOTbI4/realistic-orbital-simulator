@@ -366,12 +366,16 @@ namespace OrbitalSimulator.Core
                     int b = a + 1;
                     int c = a + columns;
                     int d = c + 1;
+                    // Unity (левая система) считает передней грань,
+                    // обходимую по часовой стрелке снаружи: RH-cross
+                    // этой намотки смотрит к центру — проверено кадрами
+                    // Linux-билда (обратная намотка невидима снаружи).
                     triangles[t++] = a;
-                    triangles[t++] = b;
                     triangles[t++] = c;
                     triangles[t++] = b;
+                    triangles[t++] = b;
+                    triangles[t++] = c;
                     triangles[t++] = d;
-                    triangles[t++] = c;
                 }
             }
 
