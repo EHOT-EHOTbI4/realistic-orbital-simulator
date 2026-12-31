@@ -549,6 +549,8 @@ namespace OrbitalSimulator.Core
         // BuildScript добавляет его в alwaysIncludedShaders, иначе Unity
         // вырезает шейдер из плеера стриппингом. Fallback — Sprites/Default
         // (плоский цвет, но гарантированно в билде, как в TrajectoryRenderer).
+        private static GUIStyle hudPanelStyle;
+
         private static readonly Dictionary<Color, Material> smokeMaterials =
             new Dictionary<Color, Material>();
 
@@ -684,16 +686,15 @@ namespace OrbitalSimulator.Core
             }
             else if (session.Mode == GameplayMode.RocketInterior)
             {
-                // Камера у командного модуля, сбоку от корпуса (как вид из
-                // иллюминатора): взгляд вдоль оси (+Y) мимо верхних отсеков.
-                // Стек целиком в кадре справа, а не стена бака на весь экран
-                // (старая постановка у центра масс) и не пустое небо над
-                // носом (камера выше полезной нагрузки).
-                camera.transform.position = rocketTransform.position +
+                // Камера сбоку от верхней ступени (как вид из иллюминатора):
+                // взгляд вдоль оси (+Y) мимо верхних отсеков, стек в кадре.
+                // У командного модуля полезная нагрузка оказывалась уже вне
+                // вертикального поля зрения, у носа — пустое небо.
+                camera.transform.position = rocketTransform.position -
                     rocketTransform.up * 2.0f - rocketTransform.forward * 3.2f;
                 LookAt(camera,
-                    rocketTransform.position + rocketTransform.up * 30.0f -
-                    rocketTransform.forward * 0.6f,
+                    rocketTransform.position + rocketTransform.up * 24.0f -
+                    rocketTransform.forward * 0.4f,
                     rocketTransform.forward);
             }
             else
@@ -796,10 +797,19 @@ namespace OrbitalSimulator.Core
                .Append("  MNVR: ").Append(maneuverExecutor.Status)
                .Append('/').Append(maneuverExecutor.RemainingDeltaV.ToString("F0")).Append(" m/s");
 
-            GUI.Box(new Rect(10.0f, 10.0f, 760.0f, 240.0f), string.Empty);
+            // Полупрозрачная штатная подложка тонет в ярком небе — свой
+            // непрозрачный тёмный стиль для обеих панелей HUD.
+            if (hudPanelStyle == null)
+            {
+                var tex = new Texture2D(1, 1);
+                tex.SetPixel(0, 0, new Color(0.05f, 0.07f, 0.10f, 0.85f));
+                tex.Apply();
+                hudPanelStyle = new GUIStyle(GUI.skin.box);
+                hudPanelStyle.normal.background = tex;
+            }
+            GUI.Box(new Rect(10.0f, 10.0f, 760.0f, 240.0f), string.Empty, hudPanelStyle);
             GUI.Label(new Rect(20.0f, 20.0f, 740.0f, 220.0f), hud.ToString());
-            // Подложка под подсказку: без неё бледный текст тонет в светлом небе.
-            GUI.Box(new Rect(10.0f, 254.0f, 990.0f, 66.0f), string.Empty);
+            GUI.Box(new Rect(10.0f, 254.0f, 990.0f, 66.0f), string.Empty, hudPanelStyle);
             GUI.Label(
                 new Rect(20.0f, 262.0f, 970.0f, 52.0f),
                 "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero controls | V SAS\n" +
