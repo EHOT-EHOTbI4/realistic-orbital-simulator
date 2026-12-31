@@ -91,7 +91,7 @@ namespace OrbitalSimulator.Editor
             var updated = new System.Collections.Generic.List<Shader>();
             if (included != null) updated.AddRange(included);
             updated.Add(standard);
-            GraphicsSettings.alwaysIncludedShaders = updated.ToArray();
+            UnityEngine.Rendering.GraphicsSettings.alwaysIncludedShaders = updated.ToArray();
         }
 
         private static void BuildPlayerInternalCore(
