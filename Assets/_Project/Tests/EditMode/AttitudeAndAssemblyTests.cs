@@ -227,15 +227,17 @@ namespace OrbitalSimulator.Tests.EditMode
         [Test]
         public void RocketWithoutThrust_RestsOnSurfaceByAssemblyExtents()
         {
-            // Стартовая сборка вертикально (как в RocketGameplay): ось +Y
-            // по радиусу наружу. Нижняя точка — сопло бустера на -18,25 м
-            // от начала сборки, поэтому центр масс в покое ~18,25 м над
-            // поверхностью, а радиальная скорость погашена контактом.
+            // Стартовая сборка вертикально: ось +Y по радиусу наружу.
+            // Нижняя точка — сопло бустера на -18,25 м от начала сборки,
+            // поэтому центр масс в покое ~18,25 м над поверхностью, а
+            // радиальная скорость погашена контактом. Спавн — у полюса:
+            // атмосфера со-вращается с Землёй, и на экваторе её drag
+            // разгонял бы покоящуюся ракету на восток вместо покоя.
             var assembly = RocketAssembly.CreateStarterVehicle(
                 DoubleQuaternion.LookRotation(
-                    new DoubleVector3(1.0, 0.0, 0.0), new DoubleVector3(0.0, 0.0, 1.0)));
+                    new DoubleVector3(0.0, 0.0, 1.0), new DoubleVector3(0.0, 1.0, 0.0)));
             var rocket = new RocketFlightState(
-                new DoubleVector3(EarthRadius + 100.0, 0.0, 0.0),
+                new DoubleVector3(0.0, 0.0, EarthRadius + 100.0),
                 DoubleVector3.Zero,
                 assembly.DryMassKg, assembly.TotalPropellantKg,
                 900_000.0, 300.0, 2, assembly.BallisticCoefficient)
