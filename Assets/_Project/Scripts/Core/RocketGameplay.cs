@@ -680,14 +680,16 @@ namespace OrbitalSimulator.Core
             }
             else if (session.Mode == GameplayMode.RocketInterior)
             {
-                // Камера у носа, сбоку от верхних отсеков, взгляд вдоль оси
-                // корпуса (+Y): корпус уходит вдаль, а не закрывает обзор
-                // стеной бака, как было при старой постановке у центра масс.
+                // Камера у командного модуля, сбоку от корпуса (как вид из
+                // иллюминатора): взгляд вдоль оси (+Y) мимо верхних отсеков.
+                // Стек целиком в кадре справа, а не стена бака на весь экран
+                // (старая постановка у центра масс) и не пустое небо над
+                // носом (камера выше полезной нагрузки).
                 camera.transform.position = rocketTransform.position +
-                    rocketTransform.up * 6.8f - rocketTransform.forward * 2.0f;
+                    rocketTransform.up * 2.0f - rocketTransform.forward * 3.2f;
                 LookAt(camera,
-                    rocketTransform.position + rocketTransform.up * 36.0f -
-                    rocketTransform.forward * 1.4f,
+                    rocketTransform.position + rocketTransform.up * 30.0f -
+                    rocketTransform.forward * 0.6f,
                     rocketTransform.forward);
             }
             else
