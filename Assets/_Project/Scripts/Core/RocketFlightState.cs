@@ -338,7 +338,7 @@ namespace OrbitalSimulator.Core
         /// </summary>
         private void ConstrainToSurface(FlightEnvironment environment)
         {
-            if (Assembly == null || environment == null) return;
+            if (Assembly == null) return;
 
             double radius = Position.Length;
             if (radius <= 0.0 || double.IsNaN(radius) || double.IsInfinity(radius)) return;
