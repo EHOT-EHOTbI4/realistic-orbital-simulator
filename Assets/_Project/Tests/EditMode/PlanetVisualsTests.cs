@@ -68,12 +68,13 @@ namespace OrbitalSimulator.Tests.EditMode
         {
             // У поверхности камера почти вплотную к ракете.
             Assert.That(PlanetVisuals.ComputeNearPlane(0.0), Is.EqualTo(0.08));
-            Assert.That(PlanetVisuals.ComputeNearPlane(100.0), Is.EqualTo(0.2));
+            Assert.That(PlanetVisuals.ComputeNearPlane(100.0), Is.EqualTo(0.08));
+            Assert.That(PlanetVisuals.ComputeNearPlane(5_000.0), Is.EqualTo(1.0));
 
-            // На орбите ближняя плоскость уходит далеко — глубина до планеты
-            // и обратно остаётся разрешимой при огромной дальней плоскости.
-            Assert.That(PlanetVisuals.ComputeNearPlane(400_000.0), Is.EqualTo(800.0));
-            Assert.That(PlanetVisuals.ComputeNearPlane(1e9), Is.EqualTo(2000.0));
+            // На орбите ближняя плоскость упирается в потолок 2 м: interior-
+            // камера смотрит на детали с ~7 м, и больший near срезал бы ракету.
+            Assert.That(PlanetVisuals.ComputeNearPlane(400_000.0), Is.EqualTo(2.0));
+            Assert.That(PlanetVisuals.ComputeNearPlane(1e9), Is.EqualTo(2.0));
         }
 
         [Test]

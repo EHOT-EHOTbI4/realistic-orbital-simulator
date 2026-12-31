@@ -301,9 +301,12 @@ namespace OrbitalSimulator.Core
         /// </summary>
         public static double ComputeNearPlane(double altitude)
         {
-            double value = altitude * 0.002;
+            // Потолок 2 м обязателен: interior-камера смотрит на детали
+            // с ~7 м, exterior — с ~36 м; ближняя плоскость выше этого
+            // срезала бы саму ракету на высоте.
+            double value = altitude * 0.0002;
             if (value < 0.08) return 0.08;
-            if (value > 2000.0) return 2000.0;
+            if (value > 2.0) return 2.0;
             return value;
         }
 
