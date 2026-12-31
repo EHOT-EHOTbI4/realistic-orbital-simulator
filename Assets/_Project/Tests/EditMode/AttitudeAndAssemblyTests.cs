@@ -225,6 +225,37 @@ namespace OrbitalSimulator.Tests.EditMode
         }
 
         [Test]
+        public void RocketWithoutThrust_RestsOnSurfaceByAssemblyExtents()
+        {
+            // Стартовая сборка вертикально (как в RocketGameplay): ось +Y
+            // по радиусу наружу. Нижняя точка — сопло бустера на -18,25 м
+            // от начала сборки, поэтому центр масс в покое ~18,25 м над
+            // поверхностью, а радиальная скорость погашена контактом.
+            var assembly = RocketAssembly.CreateStarterVehicle(
+                DoubleQuaternion.LookRotation(
+                    new DoubleVector3(1.0, 0.0, 0.0), new DoubleVector3(0.0, 0.0, 1.0)));
+            var rocket = new RocketFlightState(
+                new DoubleVector3(EarthRadius + 100.0, 0.0, 0.0),
+                DoubleVector3.Zero,
+                assembly.DryMassKg, assembly.TotalPropellantKg,
+                900_000.0, 300.0, 2, assembly.BallisticCoefficient)
+            {
+                Assembly = assembly
+            };
+
+            // 30 секунд свободного падения с высоты 100 м без тяги.
+            for (int i = 0; i < 600; i++) rocket.AdvanceCoupled(FlightEnvironment.Earth, 0.05);
+
+            double altitude = rocket.Position.Length - EarthRadius;
+            Assert.That(altitude, Is.GreaterThan(17.0));
+            Assert.That(altitude, Is.LessThan(19.5));
+            DoubleVector3 radial = rocket.Position / rocket.Position.Length;
+            double radialSpeed = DoubleVector3.Dot(rocket.Velocity, radial);
+            Assert.That(radialSpeed, Is.EqualTo(0.0).Within(0.5));
+            Assert.That(rocket.Velocity.Length, Is.LessThan(0.5));
+        }
+
+        [Test]
         public void Separation_PreservesPositionAndConservesLinearMomentum()
         {
             var assembly = RocketAssembly.CreateStarterVehicle(

@@ -539,10 +539,12 @@ namespace OrbitalSimulator.Core
             }
         }
 
-        // Дефолтный материал примитивов в плеере без назначенного HDRP-пайплайна
-        // рендерится малиновым (missing shader) — это было видно на настоящем
-        // скриншоте Linux-билда. Для smoke-визуализации используем шейдер,
-        // который гарантированно попадает в билд (как в TrajectoryRenderer).
+        // Дефолтный материал примитивов в плеере рендерится малиновым
+        // (missing shader) — это было видно на настоящем скриншоте
+        // Linux-билда. Для smoke-визуализации берём освещаемый Standard:
+        // BuildScript добавляет его в alwaysIncludedShaders, иначе Unity
+        // вырезает шейдер из плеера стриппингом. Fallback — Sprites/Default
+        // (плоский цвет, но гарантированно в билде, как в TrajectoryRenderer).
         private static readonly Dictionary<Color, Material> smokeMaterials =
             new Dictionary<Color, Material>();
 
@@ -550,12 +552,15 @@ namespace OrbitalSimulator.Core
         {
             if (!smokeMaterials.TryGetValue(color, out Material material))
             {
-                Shader shader = Shader.Find("Sprites/Default");
+                Shader shader = Shader.Find("Standard");
+                if (shader == null) shader = Shader.Find("Sprites/Default");
                 if (shader == null) shader = Shader.Find("Unlit/Color");
                 material = shader != null
                     ? new Material(shader)
                     : new Material(Shader.Find("Hidden/InternalErrorShader"));
                 if (material.HasProperty("_Color")) material.color = color;
+                if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", 0.08f);
+                if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", 0.45f);
                 smokeMaterials[color] = material;
             }
             return material;
@@ -671,30 +676,43 @@ namespace OrbitalSimulator.Core
             {
                 Vector3 offset = rocketTransform.TransformDirection(new Vector3(0.0f, 3.0f, -8.0f));
                 camera.transform.position = astronautVisual.position + offset;
-                LookAt(camera, astronautVisual.position);
+                LookAt(camera, astronautVisual.position, rocketTransform.up);
             }
             else if (session.Mode == GameplayMode.RocketInterior)
             {
+                // Камера у носа, сбоку от верхних отсеков, взгляд вдоль оси
+                // корпуса (+Y): корпус уходит вдаль, а не закрывает обзор
+                // стеной бака, как было при старой постановке у центра масс.
                 camera.transform.position = rocketTransform.position +
-                    rocketTransform.up * 2.0f - rocketTransform.forward * 3.0f;
-                LookAt(camera, rocketTransform.position + rocketTransform.up * 20.0f);
+                    rocketTransform.up * 6.8f - rocketTransform.forward * 2.0f;
+                LookAt(camera,
+                    rocketTransform.position + rocketTransform.up * 36.0f -
+                    rocketTransform.forward * 1.4f,
+                    rocketTransform.forward);
             }
             else
             {
+                // Exterior: умеренная дистанция (~37 м вместо 85 м), а «верх»
+                // кадра задан осью корпуса. Раньше верхом было мировое +Y,
+                // и вертикально стоящая ракета выглядела лежащей на боку.
                 camera.transform.position = rocketTransform.position +
-                    rocketTransform.up * 30.0f - rocketTransform.forward * 80.0f;
-                LookAt(camera, rocketTransform.position);
+                    rocketTransform.up * 6.0f - rocketTransform.forward * 36.0f;
+                LookAt(camera,
+                    rocketTransform.position - rocketTransform.up * 6.0f,
+                    rocketTransform.up);
             }
         }
 
-        private static void LookAt(Camera camera, Vector3 target)
+        private static void LookAt(Camera camera, Vector3 target, Vector3 upHint)
         {
             Vector3 direction = target - camera.transform.position;
             if (direction.sqrMagnitude <= 0.001f) return;
             Vector3 forward = direction.normalized;
-            Vector3 up = Mathf.Abs(Vector3.Dot(forward, Vector3.up)) > 0.99f
-                ? Vector3.forward
-                : Vector3.up;
+            Vector3 up = upHint;
+            if (Mathf.Abs(Vector3.Dot(forward, upHint.normalized)) > 0.99f)
+            {
+                up = Mathf.Abs(forward.z) < 0.99f ? Vector3.forward : Vector3.right;
+            }
             camera.transform.rotation = Quaternion.LookRotation(forward, up);
         }
 
@@ -774,8 +792,10 @@ namespace OrbitalSimulator.Core
 
             GUI.Box(new Rect(10.0f, 10.0f, 760.0f, 240.0f), string.Empty);
             GUI.Label(new Rect(20.0f, 20.0f, 740.0f, 220.0f), hud.ToString());
+            // Подложка под подсказку: без неё бледный текст тонет в светлом небе.
+            GUI.Box(new Rect(10.0f, 254.0f, 990.0f, 66.0f), string.Empty);
             GUI.Label(
-                new Rect(10.0f, 260.0f, 980.0f, 90.0f),
+                new Rect(20.0f, 262.0f, 970.0f, 52.0f),
                 "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero controls | V SAS\n" +
                 "F cockpit/exterior | E EVA/dock | G add node | ,/. warp | R reset\n" +
                 "EVA: WASD + SPACE/Q jetpack (inertial) | dock needs <=5 m and <=0.5 m/s relative");

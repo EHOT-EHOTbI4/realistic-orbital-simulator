@@ -70,6 +70,30 @@ namespace OrbitalSimulator.Editor
             }
         }
 
+        // Smoke-материалы деталей в рантайме берут Shader.Find("Standard").
+        // Шейдер, не используемый ни одним материалом сцены, Unity вырезает
+        // из плеера стриппингом (без этого детали рендерятся малиновым
+        // missing shader) — поэтому Standard включается всегда.
+        private static void EnsureStandardShaderIncluded()
+        {
+            Shader standard = Shader.Find("Standard");
+            if (standard == null) return;
+
+            Shader[] included = GraphicsSettings.alwaysIncludedShaders;
+            if (included != null)
+            {
+                foreach (Shader shader in included)
+                {
+                    if (shader == standard) return;
+                }
+            }
+
+            var updated = new System.Collections.Generic.List<Shader>();
+            if (included != null) updated.AddRange(included);
+            updated.Add(standard);
+            GraphicsSettings.alwaysIncludedShaders = updated.ToArray();
+        }
+
         private static void BuildPlayerInternalCore(
             string platformLabel,
             BuildTarget target,
@@ -78,6 +102,7 @@ namespace OrbitalSimulator.Editor
             ScriptingImplementation backend)
         {
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, backend);
+            EnsureStandardShaderIncluded();
 
             EnsureLaunchScene();
             EnsureSceneInBuildSettings();
