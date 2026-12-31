@@ -176,8 +176,9 @@ jobs:
 
       # IL2CPP кладёт отладочный backup (GameAssembly.debug ~390 МБ) в папку
       # *_BackUpThisFolder_ButDontShipItWithYourGame — её нельзя поставлять.
+      # Unity в GameCI собирает в Docker от root, поэтому нужен sudo.
       - name: Remove IL2CPP debug backup folder
-        run: find build -type d -name "*BackUpThisFolder*" -exec rm -rf {} +
+        run: sudo find build -type d -name "*BackUpThisFolder*" -exec rm -rf {} +
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
