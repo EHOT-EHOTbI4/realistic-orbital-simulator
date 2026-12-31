@@ -79,7 +79,7 @@ namespace OrbitalSimulator.Editor
             Shader standard = Shader.Find("Standard");
             if (standard == null) return;
 
-            Shader[] included = GraphicsSettings.alwaysIncludedShaders;
+            Shader[] included = UnityEngine.Rendering.GraphicsSettings.alwaysIncludedShaders;
             if (included != null)
             {
                 foreach (Shader shader in included)
