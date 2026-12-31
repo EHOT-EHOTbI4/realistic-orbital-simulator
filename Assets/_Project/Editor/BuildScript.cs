@@ -70,6 +70,45 @@ namespace OrbitalSimulator.Editor
             }
         }
 
+        // Smoke-материалы деталей в рантайме берут Shader.Find("Standard").
+        // Шейдер, не используемый ни одним материалом сцены, Unity вырезает
+        // из плеера стриппингом (без этого детали рендерятся малиновым
+        // missing shader) — поэтому Standard включается всегда. В Unity 6
+        // свойства alwaysIncludedShaders у GraphicsSettings нет: правим
+        // сериализованное свойство m_AlwaysIncludedShaders актива настроек.
+        private static void EnsureStandardShaderIncluded()
+        {
+            Shader standard = Shader.Find("Standard");
+            if (standard == null) return;
+
+            try
+            {
+                UnityEngine.Object graphicsSettings =
+                    UnityEngine.Rendering.GraphicsSettings.GetGraphicsSettings();
+                if (graphicsSettings == null) return;
+
+                var serialized = new SerializedObject(graphicsSettings);
+                SerializedProperty shaders = serialized.FindProperty("m_AlwaysIncludedShaders");
+                if (shaders == null || !shaders.isArray) return;
+
+                for (int i = 0; i < shaders.arraySize; i++)
+                {
+                    if (shaders.GetArrayElementAtIndex(i).objectReferenceValue == standard) return;
+                }
+
+                int index = shaders.arraySize;
+                shaders.InsertArrayElementAtIndex(index);
+                shaders.GetArrayElementAtIndex(index).objectReferenceValue = standard;
+                serialized.ApplyModifiedProperties();
+            }
+            catch (Exception exception)
+            {
+                // Не валим сборку: в рантайме есть fallback на Sprites/Default.
+                Debug.LogWarning(
+                    $"[BuildScript] Не удалось добавить Standard в Always Included Shaders: {exception.Message}");
+            }
+        }
+
         private static void BuildPlayerInternalCore(
             string platformLabel,
             BuildTarget target,
@@ -78,6 +117,7 @@ namespace OrbitalSimulator.Editor
             ScriptingImplementation backend)
         {
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, backend);
+            EnsureStandardShaderIncluded();
 
             EnsureLaunchScene();
             EnsureSceneInBuildSettings();

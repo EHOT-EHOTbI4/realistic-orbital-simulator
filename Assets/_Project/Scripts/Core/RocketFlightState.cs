@@ -191,6 +191,7 @@ namespace OrbitalSimulator.Core
                 };
 
                 IntegrateStep(step, parameters);
+                ConstrainToSurface(environment);
                 FuelKg = Math.Max(0.0, FuelKg - fuelUsed);
                 if (FuelKg <= 0.0) EngineOn = false;
             }
@@ -308,6 +309,7 @@ namespace OrbitalSimulator.Core
 
             Assembly.AdvancePropellant(step);
             Assembly.StepAttitude(step, torque);
+            ConstrainToSurface(environment);
             DryMassKg = Assembly.DryMassKg;
             FuelKg = Assembly.TotalPropellantKg;
             EngineOn = Assembly.AnyEngineIgnited;
@@ -325,6 +327,49 @@ namespace OrbitalSimulator.Core
                     (1.0 / totalMass + 4.0 / massMid + 1.0 / massEnd);
                 LastThrustDeltaV = (thrustInertial / thrustMagnitude) * (effectiveThrust * integral);
             }
+        }
+
+        /// <summary>
+        /// Контакт с поверхностью по габаритам сборки: опорная высота —
+        /// максимальная проекция деталей вдоль локального «вниз»
+        /// (цилиндрическая опорная функция по оси корпуса +Y). Позиция
+        /// проецируется наружу по радиусу, входящая радиальная скорость
+        /// гасится. Без сборки (legacy-режимы) ограничение не применяется.
+        /// </summary>
+        private void ConstrainToSurface(FlightEnvironment environment)
+        {
+            if (Assembly == null) return;
+
+            double radius = Position.Length;
+            if (radius <= 0.0 || double.IsNaN(radius) || double.IsInfinity(radius)) return;
+
+            DoubleVector3 radial = Position / radius;
+            DoubleVector3 downLocal = Assembly.Attitude.Orientation.Unrotate(radial * -1.0);
+            double axial = Math.Abs(downLocal.Y);
+            double lateral = Math.Sqrt(Math.Max(0.0, 1.0 - axial * axial));
+
+            double support = 0.0;
+            bool hasParts = false;
+            foreach (RocketPart part in Assembly.Parts)
+            {
+                DoubleVector3 size = part.SizeMeters;
+                double halfLength = 0.5 * Math.Max(0.0, size.Y);
+                double boundingRadius = 0.5 * Math.Sqrt(
+                    Math.Max(0.0, size.X * size.X + size.Z * size.Z));
+                double partSupport = DoubleVector3.Dot(part.PositionLocal, downLocal)
+                    + halfLength * axial
+                    + boundingRadius * lateral;
+                if (!hasParts || partSupport > support) support = partSupport;
+                hasParts = true;
+            }
+            if (!hasParts) return;
+
+            double minRadius = environment.Radius + support;
+            if (radius >= minRadius) return;
+
+            Position = radial * minRadius;
+            double radialSpeed = DoubleVector3.Dot(Velocity, radial);
+            if (radialSpeed < 0.0) Velocity -= radial * radialSpeed;
         }
 
         private double ActiveThrust()
