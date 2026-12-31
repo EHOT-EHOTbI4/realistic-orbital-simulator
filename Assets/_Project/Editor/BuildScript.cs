@@ -9,29 +9,59 @@ using UnityEngine.SceneManagement;
 namespace OrbitalSimulator.Editor
 {
     /// <summary>
-    /// CI entry point (see .github/workflows/build.yml).
+    /// CI entry points (see .github/workflows/build.yml).
     /// Invoked by game-ci/unity-builder as:
     ///   OrbitalSimulator.Editor.BuildScript.BuildWindows64
+    ///   OrbitalSimulator.Editor.BuildScript.BuildLinux64
     /// </summary>
     public static class BuildScript
     {
         private const string LaunchScenePath = "Assets/_Project/Scenes/LaunchScene.unity";
-        private const string OutputDirectory = "build/StandaloneWindows64";
-        private const string OutputExecutable = "OrbitalSimulator.exe";
 
         [MenuItem("OrbitalSimulator/Build/Windows64 (CI)")]
         public static void BuildWindows64()
         {
+            BuildPlayerInternal(
+                platformLabel: "Windows",
+                target: BuildTarget.StandaloneWindows64,
+                outputDirectory: "build/StandaloneWindows64",
+                executableName: "OrbitalSimulator.exe",
+                // CI-образ windows-mono: backend задаём явно, а не полагаемся
+                // на умолчание в настройках проекта.
+                backend: ScriptingImplementation.Mono2x);
+        }
+
+        [MenuItem("OrbitalSimulator/Build/Linux64 (CI)")]
+        public static void BuildLinux64()
+        {
+            // Для Unity 6.7 образа linux-mono не опубликовано, есть только
+            // linux-il2cpp: Linux собираем через IL2CPP. Backend меняется
+            // только на время этого билда в CI-контейнере.
+            BuildPlayerInternal(
+                platformLabel: "Linux",
+                target: BuildTarget.StandaloneLinux64,
+                outputDirectory: "build/StandaloneLinux64",
+                executableName: "OrbitalSimulator",
+                backend: ScriptingImplementation.IL2CPP);
+        }
+
+        private static void BuildPlayerInternal(
+            string platformLabel,
+            BuildTarget target,
+            string outputDirectory,
+            string executableName,
+            ScriptingImplementation backend)
+        {
             try
             {
-                BuildWindows64Internal();
+                BuildPlayerInternalCore(platformLabel, target, outputDirectory, executableName, backend);
                 // GameCI v6 also recognizes this marker. It is harmless with
                 // earlier builder versions and makes the success unambiguous.
                 Debug.Log("Build succeeded!");
             }
             catch (Exception exception)
             {
-                Debug.LogError($"[BuildScript] Windows build failed: {exception}");
+                Debug.LogError($"[BuildScript] {platformLabel} build failed: {exception}");
                 // A custom GameCI buildMethod must explicitly return a
                 // non-zero editor exit code when it fails. Throwing alone can
                 // otherwise allow Unity to exit with code zero.
@@ -40,25 +70,26 @@ namespace OrbitalSimulator.Editor
             }
         }
 
-        private static void BuildWindows64Internal()
+        private static void BuildPlayerInternalCore(
+            string platformLabel,
+            BuildTarget target,
+            string outputDirectory,
+            string executableName,
+            ScriptingImplementation backend)
         {
-            // The CI image is windows-mono; make the backend explicit rather
-            // than relying on a project-settings default.
-            PlayerSettings.SetScriptingBackend(
-                BuildTargetGroup.Standalone,
-                ScriptingImplementation.Mono2x);
+            PlayerSettings.SetScriptingBackend(BuildTargetGroup.Standalone, backend);
 
             EnsureLaunchScene();
             EnsureSceneInBuildSettings();
 
-            string outputPath = Path.Combine(OutputDirectory, OutputExecutable);
-            Directory.CreateDirectory(OutputDirectory);
+            string outputPath = Path.Combine(outputDirectory, executableName);
+            Directory.CreateDirectory(outputDirectory);
 
             var options = new BuildPlayerOptions
             {
                 scenes = GetEnabledScenes(),
                 locationPathName = outputPath,
-                target = BuildTarget.StandaloneWindows64,
+                target = target,
                 options = BuildOptions.None,
             };
 
@@ -70,14 +101,25 @@ namespace OrbitalSimulator.Editor
             if (summary.result != BuildResult.Succeeded)
             {
                 throw new Exception(
-                    $"Windows build failed: result={summary.result}, errors={summary.totalErrors}, " +
+                    $"{platformLabel} build failed: result={summary.result}, errors={summary.totalErrors}, " +
                     $"warnings={summary.totalWarnings}, output={outputPath}");
             }
 
-            if (!File.Exists(outputPath))
-                throw new FileNotFoundException("The Windows player was not produced.", outputPath);
+            // Linux-игрок Unity может назвать OrbitalSimulator.x86_64 —
+            // принимаем любой из двух вариантов имени.
+            string producedPath = null;
+            foreach (string candidate in new[] { outputPath, outputPath + ".x86_64" })
+            {
+                if (File.Exists(candidate))
+                {
+                    producedPath = candidate;
+                    break;
+                }
+            }
+            if (producedPath == null)
+                throw new FileNotFoundException($"The {platformLabel} player was not produced.", outputPath);
 
-            Debug.Log($"[BuildScript] Windows build succeeded: {outputPath} " +
+            Debug.Log($"[BuildScript] {platformLabel} build succeeded: {producedPath} " +
                       $"({summary.totalSize} bytes, {summary.totalErrors} errors).");
         }
 

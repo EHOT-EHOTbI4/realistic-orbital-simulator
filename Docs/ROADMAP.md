@@ -10,7 +10,8 @@ and neutral engineering part names. No third-party trademarks.
 - [x] Folder layout under `Assets/_Project` and stable GUIDs for missing `.meta` files.
 - [x] `.gitignore` (Unity, build outputs and secrets) and `.gitattributes` (Git LFS).
 - [x] CI workflow with Library cache, one EditMode+PlayMode invocation
-      (`testMode: all`), StandaloneWindows64 build, ZIP and GitHub Release on
+      (`testMode: all`), StandaloneWindows64 build, StandaloneLinux64 build
+      (IL2CPP, образ linux-il2cpp), ZIP and GitHub Release on
       `v*` tags.
 - [x] GameCI CLI `v0.1.86`, test runner `v4.4.1`, builder `v6.0.1`;
       explicit Unity 6.7 generation-4 container images.
