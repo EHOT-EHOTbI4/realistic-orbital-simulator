@@ -45,23 +45,37 @@ and neutral engineering part names. No third-party trademarks.
       apoapsis/periapsis helpers and analytic `TrajectoryPrediction`; physics
       telemetry in the LaunchScene HUD (verified: main `387ca7b`, CI run
       `52670672982`, EditMode 32/32, PlayMode 5/5, Windows build).
-- [ ] Full vessel state, player controls, high-warp substep budgeting for
-      N-body/planetary scenes and camera-relative rendering verification.
+- [x] Физическое состояние корабля: сборка из деталей, Эйлерова динамика
+      ориентации, SAS, кардан двигателя, управление игрока (I/K/J/L/U/O, B, V);
+      манёвровые узлы с исполнением реальными двигателями и рендер траектории.
+      Проверено на `bc0ae91` (CI run `52722317878`).
+- [x] Инерциальный EVA: астронавт — независимое тело под гравитацией,
+      ракета продолжает лететь, стыковка по расстоянию и относительной скорости.
+- [ ] High-warp substep budgeting for N-body/planetary scenes and
+      camera-relative rendering verification.
 
 ## Stage 3 — Models and PBR textures
 
 - [ ] Starter part set: command module, tanks, engine (HDRP VFX plume),
       decouplers, parachutes and landing legs with neutral names, LODs and clean UVs.
+      Физическая модель деталей и стартовый корабль уже есть (`RocketAssembly`,
+      `RocketPart`, `EngineModel`); их визуализация в сцене пока примитивная
+      (по одному примитиву на деталь), полноценные модели/PBR/LOD pending.
+      Парашюты и посадочные ноги отсутствуют.
 - [ ] Full PBR sets per material: Albedo, Normal, HDRP Mask Map and Emissive.
 - [ ] Earth/Moon height and albedo maps, seamless star skybox and layered clouds
       (heavy binaries through Git LFS).
 
 ## Stage 4 — VAB and flight UI
 
-- [ ] Assembly editor with node snapping and staging.
-- [ ] Per-stage TWR and delta-v (rocket equation), mass budget.
-- [x] Simple flight HUD and keyboard smoke controls (CI run `52440079828`).
-- [ ] Flight HUD: navball, orbit map (apoapsis/periapsis), manoeuvre nodes.
+- [ ] Assembly editor (VAB) with node snapping; staging as a data model exists
+      (`RocketAssembly` nodes + physical `StageSeparationController`), editor UI pending.
+- [x] Per-stage TWR and delta-v (rocket equation over the physical assembly),
+      mass budget in HUD.
+- [x] Simple flight HUD and keyboard smoke controls (CI run `52440079828`),
+      extended with attitude/SAS state, apoapsis/periapsis, Δv plan and EVA relative velocity.
+- [x] Manoeuvre nodes (plan + execute) and trajectory line rendering (smoke level).
+- [ ] Flight HUD: navball, full orbit map.
 
 ## Stage 5 — Polish and release build
 

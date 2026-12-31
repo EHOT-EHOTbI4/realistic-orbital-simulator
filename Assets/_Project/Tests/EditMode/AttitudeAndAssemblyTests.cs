@@ -256,6 +256,52 @@ namespace OrbitalSimulator.Tests.EditMode
         }
 
         [Test]
+        public void Assembly_OnlyLowestStageEnginesBurn_UntilSeparation()
+        {
+            var assembly = RocketAssembly.CreateStarterVehicle(
+                DoubleQuaternion.LookRotation(
+                    new DoubleVector3(1.0, 0.0, 0.0), new DoubleVector3(0.0, 0.0, 1.0)));
+
+            EngineModel boosterEngine = null;
+            EngineModel upperEngine = null;
+            RocketPart boosterTank = null;
+            RocketPart upperTank = null;
+            foreach (RocketPart part in assembly.Parts)
+            {
+                if (part.Name == "Booster Engine") boosterEngine = part.Engine;
+                if (part.Name == "Vacuum Engine") upperEngine = part.Engine;
+                if (part.Name == "Booster Tank") boosterTank = part;
+                if (part.Name == "Upper Tank") upperTank = part;
+            }
+            Assert.That(boosterEngine, Is.Not.Null);
+            Assert.That(upperEngine, Is.Not.Null);
+
+            // До отделения горит только бустер: верхняя ступень закрыта нижней,
+            // а предполётная тяга не учитывает двигатели верхних ступеней.
+            Assert.That(assembly.ActiveStageNode, Is.EqualTo(0));
+            assembly.SetEngineCommands(true, 1.0);
+            Assert.That(boosterEngine.IsIgnited, Is.True);
+            Assert.That(upperEngine.IsIgnited, Is.False);
+            Assert.That(assembly.MaxThrustCapabilityN, Is.EqualTo(900_000.0).Within(1e-6));
+            Assert.That(assembly.GimballedEngine, Is.SameAs(boosterEngine));
+
+            assembly.UpdateEngineResponse(0.05);
+            assembly.AdvancePropellant(0.05);
+            Assert.That(boosterTank.PropellantKg, Is.LessThan(9_000.0));
+            Assert.That(upperTank.PropellantKg, Is.EqualTo(3_000.0).Within(1e-9));
+
+            // После отделения активной становится верхняя ступень, а её карданный
+            // двигатель переизбирается вместо отброшенного бустерного.
+            RocketAssembly jettisoned = assembly.SeparateStage(DoubleVector3.Zero);
+            Assert.That(jettisoned, Is.Not.Null);
+            Assert.That(assembly.ActiveStageNode, Is.EqualTo(1));
+            assembly.SetEngineCommands(true, 1.0);
+            Assert.That(upperEngine.IsIgnited, Is.True);
+            Assert.That(assembly.MaxThrustCapabilityN, Is.EqualTo(220_000.0).Within(1e-6));
+            Assert.That(assembly.GimballedEngine, Is.SameAs(upperEngine));
+        }
+
+        [Test]
         public void ManeuverPlanner_ProgradeBurn_RaisesApoapsisAndMatchesPropagatedState()
         {
             double radius = EarthRadius + 400_000.0;

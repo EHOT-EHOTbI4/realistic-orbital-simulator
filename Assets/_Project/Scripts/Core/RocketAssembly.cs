@@ -113,14 +113,18 @@ namespace OrbitalSimulator.Core
             if (part.AttachNode < 0) throw new ArgumentException("Attach node must be non-negative.");
             parts.Add(part);
             if (part.Engine != null)
-            {
                 engines.Add(part.Engine);
-                if (GimballedEngine == null && part.Engine.CanGimbal)
-                    GimballedEngine = part.Engine;
-            }
             RecomputeDerivedData();
             return true;
         }
+
+        /// <summary>
+        /// Узел активной ступени: двигатели горят только на нём. Это младший
+        /// из ещё не отделённых узлов, а для сборки без отделяемых ступеней —
+        /// ядро. Раньше команда зажигания включала все двигатели сразу,
+        /// включая верхнюю ступень сквозь нижнюю.
+        /// </summary>
+        public int ActiveStageNode => LowestAttachNode;
 
         /// <summary>
         /// Validates that detachable parts form contiguous stage groups and
@@ -151,14 +155,22 @@ namespace OrbitalSimulator.Core
 
         public void SetEngineCommands(bool ignited, double throttle)
         {
-            foreach (EngineModel engine in engines)
+            foreach (RocketPart part in parts)
             {
+                EngineModel engine = part.Engine;
+                if (engine == null) continue;
+
+                double engineThrottle;
                 if (engine == GimballedEngine || GimballedEngine == null)
-                    engine.SetCommand(ignited, throttle);
+                    engineThrottle = throttle;
                 else if (!engine.CanGimbal && engine.Type == EngineType.Solid)
-                    engine.SetCommand(ignited, 1.0);
+                    engineThrottle = 1.0;
                 else
-                    engine.SetCommand(ignited, throttle);
+                    engineThrottle = throttle;
+
+                // Горят только двигатели активной ступени; двигатели верхних
+                // ступеней физически закрыты ещё не отделёнными частями ниже.
+                engine.SetCommand(ignited && part.AttachNode == ActiveStageNode, engineThrottle);
             }
             RecomputeThrust();
         }
@@ -321,11 +333,16 @@ namespace OrbitalSimulator.Core
             CurrentAvailableThrustN = 0.0;
             MaxAvailableThrustN = 0.0;
             MaxThrustCapabilityN = 0.0;
-            foreach (EngineModel engine in engines)
+            foreach (RocketPart part in parts)
             {
+                EngineModel engine = part.Engine;
+                if (engine == null) continue;
+
                 CurrentAvailableThrustN += engine.CurrentThrustN;
                 MaxAvailableThrustN += engine.MaxThrustN * engine.EffectiveThrottle;
-                if (engine.PropellantKg > 0.0)
+                // Предлётная тяговая возможность — только активная ступень:
+                // верхняя ступень не может создать тягу, пока нижняя на месте.
+                if (part.AttachNode == ActiveStageNode && engine.PropellantKg > 0.0)
                     MaxThrustCapabilityN += engine.MaxThrustN;
             }
         }
@@ -381,6 +398,20 @@ namespace OrbitalSimulator.Core
             ReactionWheelTorqueNm = reactionWheelTorqueNm;
             AttitudeController.RcsTorqueNm = Math.Max(AttitudeController.RcsTorqueNm, rcsTorqueNm);
             AttitudeController.ReactionWheelTorqueNm = Math.Max(AttitudeController.ReactionWheelTorqueNm, reactionWheelTorqueNm);
+
+            // Карданный двигатель переизбирается по фактическому составу:
+            // после отделения ступени с первым карданным двигателем им становится
+            // следующий подходящий, а не «никто» до конца полёта.
+            GimballedEngine = null;
+            foreach (RocketPart part in parts)
+            {
+                if (part.Engine != null && part.Engine.CanGimbal)
+                {
+                    GimballedEngine = part.Engine;
+                    break;
+                }
+            }
+
             RecomputeThrust();
         }
 
