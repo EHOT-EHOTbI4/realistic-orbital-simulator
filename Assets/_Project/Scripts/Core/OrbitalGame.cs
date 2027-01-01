@@ -39,12 +39,34 @@ namespace OrbitalSimulator.Core
 
         private void Awake()
         {
-            // Базовое заполнение теневых сторон до полноценного этапа
-            // освещения (Ф5): без ambient борт, обращённый от солнца,
-            // уходит в чистый чёрный.
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.32f, 0.36f, 0.44f);
+            ConfigureLighting();
             EnsureInitialized();
+        }
+
+        // Базовая схема света (Этап 6 / Ф5): холодное небо + тёплая земля
+        // в ambient, отражения металлов от небосвода и мягкие тени солнца.
+        // Глобальный fog не включаем: при истинных дистанциях до Луны/Марса
+        // он утонил бы их в цвет тумана; атмосфера уже есть оболочкой планеты.
+        private static void ConfigureLighting()
+        {
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.36f, 0.44f, 0.60f);
+            RenderSettings.ambientEquatorColor = new Color(0.33f, 0.36f, 0.40f);
+            RenderSettings.ambientGroundColor = new Color(0.30f, 0.27f, 0.21f);
+            RenderSettings.defaultReflectionMode =
+                UnityEngine.Rendering.DefaultReflectionMode.Skybox;
+
+            QualitySettings.shadowDistance = 600f;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+            {
+                if (light.type != LightType.Directional) continue;
+                light.intensity = 1.35f;
+                light.shadows = LightShadows.Soft;
+                light.shadowBias = 0.02f;
+                light.shadowNormalBias = 0.06f;
+                light.shadowNearPlane = 0.2f;
+            }
         }
 
         private void Update()
