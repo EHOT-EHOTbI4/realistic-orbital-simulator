@@ -67,10 +67,12 @@ namespace OrbitalSimulator.Tests.EditMode
         [Test]
         public void NearPlane_ClampsBetweenSurfaceAndOrbit()
         {
-            // У поверхности камера почти вплотную к ракете.
-            Assert.That(PlanetVisuals.ComputeNearPlane(0.0), Is.EqualTo(0.08));
-            Assert.That(PlanetVisuals.ComputeNearPlane(100.0), Is.EqualTo(0.08));
-            Assert.That(PlanetVisuals.ComputeNearPlane(5_000.0), Is.EqualTo(1.0));
+            // У поверхности камера почти вплотную к ракете. Пол 0.25 м:
+            // разрешение глубины на дистанции террейна зависит от near.
+            Assert.That(PlanetVisuals.ComputeNearPlane(0.0), Is.EqualTo(0.25));
+            Assert.That(PlanetVisuals.ComputeNearPlane(100.0), Is.EqualTo(0.25));
+            Assert.That(PlanetVisuals.ComputeNearPlane(500.0), Is.EqualTo(1.0));
+            Assert.That(PlanetVisuals.ComputeNearPlane(5_000.0), Is.EqualTo(2.0));
 
             // На орбите ближняя плоскость упирается в потолок 2 м: interior-
             // камера смотрит на детали с ~7 м, и больший near срезал бы ракету.

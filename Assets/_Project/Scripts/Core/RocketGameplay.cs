@@ -33,6 +33,7 @@ namespace OrbitalSimulator.Core
         private GameplaySession session;
         private FlightEnvironment environment;
         private PlanetVisuals planetVisuals;
+        private TerrainView terrainView;
         private bool initialized;
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
@@ -259,11 +260,31 @@ namespace OrbitalSimulator.Core
 
             InitializeVehicle();
             EnsurePlanetVisuals();
+            EnsureTerrainView();
             EnsureAstronaut();
             if (trajectoryRenderer == null)
                 trajectoryRenderer = GetComponentInChildren<TrajectoryRenderer>(true);
             initialized = true;
             SyncVisuals();
+        }
+
+        private void EnsureTerrainView()
+        {
+            if (terrainView != null) return;
+
+            try
+            {
+                var terrainObject = new GameObject("TerrainView");
+                terrainView = terrainObject.AddComponent<TerrainView>();
+                terrainView.Initialize(environment, orbitalGame);
+            }
+            catch (Exception exception)
+            {
+                // Рельеф не должен ломать игровой процесс: физика мягко
+                // откатится к сфере планеты (TerrainModel без карты).
+                terrainView = null;
+                Debug.LogError($"TerrainView: {exception}");
+            }
         }
 
         private void EnsurePlanetVisuals()
@@ -562,7 +583,31 @@ namespace OrbitalSimulator.Core
                 if (collider != null) collider.enabled = false;
 
                 Renderer renderer = partObject.GetComponent<Renderer>();
-                if (renderer != null) renderer.sharedMaterial = SmokeMaterial(PartColor(part));
+                if (renderer != null) renderer.sharedMaterial = PartMaterial(part);
+            }
+        }
+
+        // PBR-материал детали: набор карт по типу части, оттенок — прежний
+        // PartColor (белые карты умножаются на цвет). Тёмные детали
+        // (двигатели) берут тёмный металл без тонировки.
+        private static Material PartMaterial(RocketPart part)
+        {
+            switch (part.Type)
+            {
+                case RocketPartType.LiquidEngine:
+                case RocketPartType.SolidBoosters:
+                    return MaterialLibrary.GetTinted(
+                        MaterialKind.DarkMetal, Color.white, 2f, part.Type.ToString());
+                case RocketPartType.Decoupler:
+                case RocketPartType.Payload:
+                    return MaterialLibrary.GetTinted(
+                        MaterialKind.PaintedGrey, PartColor(part), 2f, part.Type.ToString());
+                case RocketPartType.CommandModule:
+                    return MaterialLibrary.GetTinted(
+                        MaterialKind.PaintedWhite, PartColor(part), 2f, part.Type.ToString());
+                default:
+                    return MaterialLibrary.GetTinted(
+                        MaterialKind.PaintedWhite, PartColor(part), 2f, part.Type.ToString() + "d");
             }
         }
 

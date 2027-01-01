@@ -245,10 +245,14 @@ namespace OrbitalSimulator.Core
         private void ConstrainToSurface(FlightEnvironment environment)
         {
             double radius = AstronautPosition.Length;
-            if (radius >= environment.Radius || radius <= 0.0) return;
+            if (radius <= 0.0) return;
+
+            // У стартового района — поверхность с рельефом, иначе сфера планеты.
+            double surfaceRadius = TerrainModel.SurfaceRadiusAt(environment, AstronautPosition);
+            if (radius >= surfaceRadius) return;
 
             DoubleVector3 radial = AstronautPosition / radius;
-            AstronautPosition = radial * (environment.Radius + 0.001);
+            AstronautPosition = radial * (surfaceRadius + 0.001);
             double radialSpeed = DoubleVector3.Dot(AstronautVelocity, radial);
             if (radialSpeed < 0.0)
                 AstronautVelocity -= radial * radialSpeed;

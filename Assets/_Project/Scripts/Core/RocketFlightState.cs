@@ -364,7 +364,10 @@ namespace OrbitalSimulator.Core
             }
             if (!hasParts) return;
 
-            double minRadius = environment.Radius + support;
+            // У стартового района Земля — радиус поверхности с рельефом,
+            // в остальных местах (и без карты высот) — радиус планеты.
+            double surfaceRadius = TerrainModel.SurfaceRadiusAt(environment, Position);
+            double minRadius = surfaceRadius + support;
             if (radius >= minRadius) return;
 
             Position = radial * minRadius;
