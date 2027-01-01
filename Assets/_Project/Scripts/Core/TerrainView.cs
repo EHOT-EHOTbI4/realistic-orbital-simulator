@@ -154,9 +154,12 @@ namespace OrbitalSimulator.Core
             uvs = skirtUvs.ToArray();
             triangles = allTriangles;
 
+            // Вершин 66k+ > 65535: без явного UInt32 индексы переполняются
+            // и дальние треугольники тянутся через всю сетку (осколки на кадрах).
             var mesh = new Mesh
             {
                 name = "LocalTerrain",
+                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32,
                 vertices = vertices,
                 normals = normals,
                 uv = uvs,
