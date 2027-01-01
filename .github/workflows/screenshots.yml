@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           EXE=""
           for candidate in build/StandaloneLinux64/OrbitalSimulator build/StandaloneLinux64/OrbitalSimulator.x86_64; do
-            if [ -x "$candidate" ]; then
+            if [ -f "$candidate" ]; then
               EXE="$candidate"
               break
             fi
@@ -83,7 +83,8 @@ jobs:
             find build -maxdepth 3 -type f -print || true
             exit 1
           fi
-          chmod +x "$EXE"
+          # GameCI builds as root; the runner cannot chmod the player itself.
+          sudo chmod +x "$EXE"
           mkdir -p screenshots
 
           for shot in pad complex ascent orbit; do
