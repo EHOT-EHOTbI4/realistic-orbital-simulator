@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace OrbitalSimulator.Core
 {
-    /// <summary>Наборы PBR-материалов Этапа A (Built-in RP, Standard shader).</summary>
+    /// <summary>Наборы PBR-материалов (Built-in RP, Standard shader).</summary>
     public enum MaterialKind
     {
         PaintedWhite,
@@ -14,6 +14,9 @@ namespace OrbitalSimulator.Core
         DarkMetal,
         RustMetal,
         Hazard,
+        SignalOrange,
+        HeatMetal,
+        GlassDark,
     }
 
     /// <summary>
@@ -39,6 +42,9 @@ namespace OrbitalSimulator.Core
                 { MaterialKind.DarkMetal, "mat_dark_metal" },
                 { MaterialKind.RustMetal, "mat_rust_metal" },
                 { MaterialKind.Hazard, "mat_hazard" },
+                { MaterialKind.SignalOrange, "mat_signal_orange" },
+                { MaterialKind.HeatMetal, "mat_heat_metal" },
+                { MaterialKind.GlassDark, "mat_glass_dark" },
             };
 
         // Скалярные metallic/glossiness по видам: те же значения, что лежат
@@ -54,6 +60,9 @@ namespace OrbitalSimulator.Core
                 { MaterialKind.DarkMetal, new Vector2(0.88f, 0.45f) },
                 { MaterialKind.RustMetal, new Vector2(0.40f, 0.30f) },
                 { MaterialKind.Hazard, new Vector2(0.12f, 0.38f) },
+                { MaterialKind.SignalOrange, new Vector2(0.05f, 0.48f) },
+                { MaterialKind.HeatMetal, new Vector2(0.85f, 0.38f) },
+                { MaterialKind.GlassDark, new Vector2(0.10f, 0.92f) },
             };
 
         public static Material Get(MaterialKind kind)

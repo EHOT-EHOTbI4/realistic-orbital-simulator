@@ -137,15 +137,13 @@ namespace OrbitalSimulator.Core
         {
             if (vesselVisual != null) return;
 
-            GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            visual.name = "Rocket / Orbital Vessel";
+            // Пустой рут: визуал корабля собирает RocketGameplay из профильных
+            // мешей деталей. Примитив-капсула здесь была заглушкой и могла
+            // оказаться видимой при пустом поле сцены.
+            var visual = new GameObject("Rocket / Orbital Vessel");
             visual.transform.SetParent(transform, false);
             visual.transform.localPosition = Vector3.zero;
-            visual.transform.localScale = new Vector3(4.0f, 8.0f, 4.0f);
-
-            Collider visualCollider = visual.GetComponent<Collider>();
-            if (visualCollider != null)
-                visualCollider.enabled = false;
+            visual.transform.localScale = Vector3.one;
 
             vesselVisual = visual.transform;
         }

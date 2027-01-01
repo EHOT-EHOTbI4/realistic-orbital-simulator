@@ -14,7 +14,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TEX_DIR = ROOT / "Assets/_Project/Resources/Textures"
-S = 512
+S = 1024
 
 
 def f32(a):
@@ -202,6 +202,9 @@ def main():
     TEX_DIR.mkdir(parents=True, exist_ok=True)
     painted("painted_white", (0.88, 0.87, 0.84), seed=111)
     painted("painted_grey", (0.52, 0.55, 0.59), seed=222, metallic=0.25, smoothness=0.42)
+    painted("signal_orange", (0.82, 0.36, 0.07), seed=888, metallic=0.05, smoothness=0.48)
+    painted("heat_metal", (0.24, 0.20, 0.19), seed=999, metallic=0.85, smoothness=0.38)
+    painted("glass_dark", (0.05, 0.07, 0.10), seed=1212, metallic=0.10, smoothness=0.92)
     concrete("concrete", seed=333)
     asphalt("asphalt", seed=444)
     dark_metal("dark_metal", seed=555)
