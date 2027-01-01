@@ -1140,6 +1140,23 @@ namespace OrbitalSimulator.Core
                 camDistanceTarget = Mathf.Clamp(
                     camDistanceTarget * Mathf.Exp(-scroll * 0.0011f), minD, maxD);
             }
+            // Клавиатурный зум: колесо недоступно в ряде окружений
+            // (InputSystem под Xvfb не видит wheel-события xdotool).
+            if (session.Mode != GameplayMode.RocketInterior)
+            {
+                float zoomRate = 0f;
+                if (keyboard[Key.Z].isPressed) zoomRate += 1f;
+                if (keyboard[Key.X].isPressed) zoomRate -= 1f;
+                if (zoomRate != 0f)
+                {
+                    padView = false;
+                    chaseView = false;
+                    CameraDistanceLimits(out float minZ, out float maxZ);
+                    camDistanceTarget = Mathf.Clamp(
+                        camDistanceTarget * Mathf.Exp(
+                            -zoomRate * Time.unscaledDeltaTime * 1.6f), minZ, maxZ);
+                }
+            }
         }
 
         private void CameraDistanceLimits(out float minD, out float maxD)
@@ -1265,10 +1282,18 @@ namespace OrbitalSimulator.Core
             }
             if (!eva && chaseView && rocket != null && rocket.Velocity.Length > 2.0)
             {
+                // Трёхчетвертной chase: строго за кормой при вертикальном
+                // взлёте камера оказывается в сопле — добавляем боковой
+                // и верхний сдвиги, дистанция масштабируется от орбиты.
                 DoubleVector3 v = rocket.Velocity;
                 var dir = new Vector3((float)v.X, (float)v.Y, (float)v.Z).normalized;
-                camera.transform.position = center - dir * (camDistance * 0.85f) +
-                    rocketTransform.up * (camDistance * 0.18f);
+                Vector3 side = Vector3.Cross(dir, rocketTransform.up);
+                side = side.sqrMagnitude > 0.01f
+                    ? side.normalized
+                    : rocketTransform.right;
+                camera.transform.position = center - dir * (camDistance * 0.70f) +
+                    side * (camDistance * 0.45f) +
+                    rocketTransform.up * (camDistance * 0.25f);
                 LookAt(camera, center, rocketTransform.up);
                 return;
             }
@@ -1511,7 +1536,7 @@ namespace OrbitalSimulator.Core
             GUI.Label(new Rect(help.x + 18f, help.y + 10f, help.width - 36f, 88f),
                 "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero | V SAS\n" +
                 "F view | E EVA/dock | G maneuver node | ,/. warp | R reset | ` debug\n" +
-                "Camera: drag orbit/look | wheel zoom | 1 reset | 2 pad | 3 chase\n" +
+                "Camera: drag orbit/look | wheel or Z/X zoom | 1 reset | 2 pad | 3 chase\n" +
                 "EVA jetpack: WASD + SPACE/Q (inertial)", hudSmallStyle);
 
             // Прицел в ракетных режимах.
