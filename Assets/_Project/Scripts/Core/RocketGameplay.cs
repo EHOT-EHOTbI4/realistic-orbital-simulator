@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -40,6 +41,9 @@ namespace OrbitalSimulator.Core
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
         private StringBuilder hud = new StringBuilder(1024);
+        // Debug-панель (полная телеметрия) отделена от игрового HUD и
+        // включается клавишей ` (Backquote); по умолчанию выключена.
+        private bool debugHudVisible;
         // Инерциальное ускорение ранца на текущий кадр; локальная команда
         // клавиш преобразуется через ориентацию корпуса в ReadEvaAcceleration.
         private DoubleVector3 evaJetpackAcceleration = DoubleVector3.Zero;
@@ -70,6 +74,10 @@ namespace OrbitalSimulator.Core
 
         private void Update()
         {
+            Keyboard toggleKeyboard = Keyboard.current;
+            if (toggleKeyboard != null && toggleKeyboard[Key.Backquote].wasPressedThisFrame)
+                debugHudVisible = !debugHudVisible;
+
             if (!initialized) return;
 
             try
@@ -1127,6 +1135,231 @@ namespace OrbitalSimulator.Core
                 : $"{metres:F0} m";
         }
 
+        // ---- Игровой HUD: дизайн-система (Этап 7 / Ф6) ----
+        // Координаты — в референсных пикселях 1920x1080, GUI.matrix
+        // масштабирует под реальное разрешение. Палитра: нейтральный
+        // тёмный + сигнальный оранжевый акцент; debug — отдельной
+        // панелью по клавише `.
+        private static GUIStyle hudTitleStyle;
+        private static GUIStyle hudLabelStyle;
+        private static GUIStyle hudValueStyle;
+        private static GUIStyle hudBigStyle;
+        private static GUIStyle hudSmallStyle;
+        private static GUIStyle hudDebugStyle;
+        private static Texture2D hudWhiteTex;
+        private static readonly Color HudAccent = new Color(1.0f, 0.48f, 0.10f);
+        private static readonly Color HudTextHi = new Color(0.92f, 0.95f, 1.0f);
+        private static readonly Color HudTextDim = new Color(0.60f, 0.68f, 0.78f);
+        private static readonly Color HudGood = new Color(0.35f, 0.85f, 0.45f);
+
+        private static void EnsureHudStyles()
+        {
+            if (hudTitleStyle != null) return;
+
+            hudPanelStyle = new GUIStyle(GUI.skin.box);
+            var panelTex = new Texture2D(1, 1);
+            panelTex.SetPixel(0, 0, new Color(0.04f, 0.06f, 0.09f, 0.80f));
+            panelTex.Apply();
+            hudPanelStyle.normal.background = panelTex;
+            hudPanelStyle.border = new RectOffset(1, 1, 1, 1);
+
+            hudWhiteTex = new Texture2D(1, 1);
+            hudWhiteTex.SetPixel(0, 0, Color.white);
+            hudWhiteTex.Apply();
+
+            hudTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                textColor = HudTextDim,
+            };
+            hudLabelStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, textColor = HudTextDim };
+            hudValueStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 22,
+                fontStyle = FontStyle.Bold,
+                textColor = HudTextHi,
+            };
+            hudBigStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 34,
+                fontStyle = FontStyle.Bold,
+                textColor = HudTextHi,
+            };
+            hudSmallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, textColor = HudTextHi };
+            hudDebugStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, textColor = HudTextHi };
+        }
+
+        private static void HudPanel(Rect rect)
+        {
+            GUI.Box(rect, string.Empty, hudPanelStyle);
+            GUI.color = new Color(HudAccent.r, HudAccent.g, HudAccent.b, 0.85f);
+            GUI.DrawTexture(new Rect(rect.x, rect.y, rect.width, 3f), hudWhiteTex);
+            GUI.color = Color.white;
+        }
+
+        private static void HudBar(Rect rect, float fraction, Color fill)
+        {
+            GUI.color = new Color(0.16f, 0.20f, 0.26f, 0.95f);
+            GUI.DrawTexture(rect, hudWhiteTex);
+            GUI.color = fill;
+            float w = rect.width * Mathf.Clamp01(fraction);
+            if (w > 0.5f) GUI.DrawTexture(new Rect(rect.x, rect.y, w, rect.height), hudWhiteTex);
+            GUI.color = Color.white;
+        }
+
+        private static void HudChip(Rect rect, string text, Color color)
+        {
+            GUI.color = new Color(0.10f, 0.13f, 0.18f, 0.95f);
+            GUI.DrawTexture(rect, hudWhiteTex);
+            GUI.color = Color.white;
+            var style = new GUIStyle(hudSmallStyle)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                textColor = color,
+                fontStyle = FontStyle.Bold,
+            };
+            GUI.Label(rect, text, style);
+        }
+
+        private static string FormatAltitude(double meters)
+        {
+            if (Math.Abs(meters) >= 100000.0)
+                return (meters / 1000.0).ToString("N0", CultureInfo.InvariantCulture) + " km";
+            return meters.ToString("N0", CultureInfo.InvariantCulture) + " m";
+        }
+
+        private void DrawStatusRow(float x, float y, string label, string value, Color valueColor)
+        {
+            GUI.Label(new Rect(x, y, 110f, 20f), label, hudLabelStyle);
+            var style = new GUIStyle(hudSmallStyle) { textColor = valueColor };
+            GUI.Label(new Rect(x + 118f, y, 176f, 20f), value, style);
+        }
+
+        private void DrawFlightHud(float refW, float refH, double altitude, float warp, OrbitalElements elements)
+        {
+            const float pad = 24f;
+            var main = new Rect(pad, pad, 452f, 308f);
+            HudPanel(main);
+            float x = main.x + 18f;
+            float w = main.width - 36f;
+
+            GUI.Label(new Rect(x, main.y + 14f, 260f, 20f), "ORBITAL SIMULATOR", hudTitleStyle);
+            HudChip(new Rect(main.x + main.width - 158f, main.y + 12f, 140f, 24f),
+                session.Mode.ToString().ToUpperInvariant(), HudAccent);
+            GUI.Label(new Rect(x, main.y + 36f, w, 16f),
+                "WARP x" + warp.ToString("F0", CultureInfo.InvariantCulture), hudLabelStyle);
+
+            float labelY = main.y + 58f;
+            GUI.Label(new Rect(x, labelY, 200f, 16f), "ALTITUDE", hudLabelStyle);
+            GUI.Label(new Rect(x + 216f, labelY, 200f, 16f), "VELOCITY", hudLabelStyle);
+            GUI.Label(new Rect(x, labelY + 16f, 210f, 42f),
+                altitude.ToString("N0", CultureInfo.InvariantCulture) + " m", hudBigStyle);
+            GUI.Label(new Rect(x + 216f, labelY + 16f, 200f, 42f),
+                rocket.Velocity.Length.ToString("F1", CultureInfo.InvariantCulture) + " m/s", hudBigStyle);
+
+            float apoY = labelY + 64f;
+            GUI.Label(new Rect(x, apoY, 200f, 16f), "APOAPSIS", hudLabelStyle);
+            GUI.Label(new Rect(x + 216f, apoY, 200f, 16f), "PERIAPSIS", hudLabelStyle);
+            string apoText = "-";
+            string periText = "-";
+            if (elements.SemiMajorAxis != 0.0)
+            {
+                apoText = FormatAltitude(elements.ApoapsisAltitude(environment.Radius));
+                periText = FormatAltitude(elements.PeriapsisAltitude(environment.Radius));
+            }
+            GUI.Label(new Rect(x, apoY + 16f, 210f, 30f), apoText, hudValueStyle);
+            GUI.Label(new Rect(x + 216f, apoY + 16f, 200f, 30f), periText, hudValueStyle);
+
+            float thrY = apoY + 56f;
+            GUI.Label(new Rect(x, thrY, 160f, 18f), "THROTTLE", hudLabelStyle);
+            HudChip(new Rect(x + w - 210f, thrY - 2f, 92f, 22f),
+                assembly.AnyEngineIgnited ? "ENG ON" : "ENG OFF",
+                assembly.AnyEngineIgnited ? HudGood : HudTextDim);
+            GUI.Label(new Rect(x + w - 106f, thrY - 3f, 88f, 24f),
+                rocket.Throttle.ToString("P0", CultureInfo.InvariantCulture), hudValueStyle);
+            HudBar(new Rect(x, thrY + 24f, w, 13f), (float)rocket.Throttle, HudAccent);
+
+            float fuelY = thrY + 52f;
+            double capacity = 0.0;
+            foreach (RocketPart part in assembly.Parts) capacity += part.PropellantCapacityKg;
+            float fuelFraction = capacity > 0.0
+                ? (float)(assembly.TotalPropellantKg / capacity)
+                : 0f;
+            GUI.Label(new Rect(x, fuelY, 140f, 18f), "PROPELLANT", hudLabelStyle);
+            GUI.Label(new Rect(x + w - 180f, fuelY - 1f, 180f, 20f),
+                assembly.TotalPropellantKg.ToString("N0", CultureInfo.InvariantCulture) + " kg",
+                hudSmallStyle);
+            HudBar(new Rect(x, fuelY + 24f, w, 13f), fuelFraction,
+                new Color(0.35f, 0.70f, 0.95f));
+            GUI.Label(new Rect(x, fuelY + 46f, w, 18f),
+                "DV " + assembly.DeltaVRemaining.ToString("N0", CultureInfo.InvariantCulture) +
+                " m/s   |   MASS " + assembly.TotalMassKg.ToString("N0", CultureInfo.InvariantCulture) + " kg",
+                hudSmallStyle);
+
+            // Статусная панель справа внизу.
+            bool eva = session.Mode == GameplayMode.Eva;
+            float statusH = eva ? 206f : 140f;
+            var status = new Rect(refW - 324f, refH - statusH - pad, 300f, statusH);
+            HudPanel(status);
+            float sx = status.x + 18f;
+            GUI.Label(new Rect(sx, status.y + 12f, 200f, 20f), "SYSTEMS", hudTitleStyle);
+            float ry = status.y + 40f;
+            DrawStatusRow(sx, ry, "STAGE",
+                assembly.HasDetachableStage ? "READY" : "CORE",
+                assembly.HasDetachableStage ? HudGood : HudTextHi);
+            ry += 22f;
+            DrawStatusRow(sx, ry, "SAS", assembly.Sas.Mode.ToString(), HudTextHi);
+            ry += 22f;
+            DrawStatusRow(sx, ry, "MANEUVER", maneuverExecutor.Status.ToString(), HudTextHi);
+            ry += 22f;
+            DrawStatusRow(sx, ry, "NODES",
+                maneuverPlanner.Nodes.Count.ToString(CultureInfo.InvariantCulture), HudTextHi);
+            if (eva)
+            {
+                ry += 22f;
+                DrawStatusRow(sx, ry, "EVA OFFSET",
+                    session.EvaOffset.Length.ToString("F1", CultureInfo.InvariantCulture) + " m", HudTextHi);
+                ry += 22f;
+                DrawStatusRow(sx, ry, "REL VELOCITY",
+                    session.EvaVelocity.Length.ToString("F1", CultureInfo.InvariantCulture) + " m/s", HudTextHi);
+                ry += 22f;
+                DrawStatusRow(sx, ry, "DOCK",
+                    session.CanDock ? "READY" : "NO",
+                    session.CanDock ? HudGood : HudTextDim);
+            }
+
+            // Подсказки управления слева внизу.
+            var help = new Rect(pad, refH - 108f, 620f, 84f);
+            HudPanel(help);
+            GUI.Label(new Rect(help.x + 18f, help.y + 10f, help.width - 36f, 66f),
+                "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero | V SAS\n" +
+                "F view | E EVA/dock | G maneuver node | ,/. warp | R reset | ` debug\n" +
+                "EVA jetpack: WASD + SPACE/Q (inertial)", hudSmallStyle);
+
+            // Прицел в ракетных режимах.
+            if (!eva)
+            {
+                float cx = refW * 0.5f;
+                float cy = refH * 0.5f;
+                GUI.color = new Color(1f, 1f, 1f, 0.35f);
+                GUI.DrawTexture(new Rect(cx - 14f, cy - 1f, 10f, 2f), hudWhiteTex);
+                GUI.DrawTexture(new Rect(cx + 4f, cy - 1f, 10f, 2f), hudWhiteTex);
+                GUI.DrawTexture(new Rect(cx - 1f, cy - 14f, 2f, 10f), hudWhiteTex);
+                GUI.DrawTexture(new Rect(cx - 1f, cy + 4f, 2f, 10f), hudWhiteTex);
+                GUI.color = Color.white;
+            }
+        }
+
+        private void DrawDebugHud(float refW)
+        {
+            var rect = new Rect(refW - 664f, 24f, 640f, 252f);
+            HudPanel(rect);
+            GUI.Label(new Rect(rect.x + 18f, rect.y + 12f, 300f, 20f), "DEBUG", hudTitleStyle);
+            GUI.Label(new Rect(rect.x + 18f, rect.y + 36f, rect.width - 36f, rect.height - 48f),
+                hud.ToString(), hudDebugStyle);
+        }
+
         private void OnGUI()
         {
             if (!initialized || session == null || rocket == null || assembly == null) return;
@@ -1192,24 +1425,24 @@ namespace OrbitalSimulator.Core
                .Append("  MNVR: ").Append(maneuverExecutor.Status)
                .Append('/').Append(maneuverExecutor.RemainingDeltaV.ToString("F0")).Append(" m/s");
 
-            // Полупрозрачная штатная подложка тонет в ярком небе — свой
-            // непрозрачный тёмный стиль для обеих панелей HUD.
-            if (hudPanelStyle == null)
+            // Игровой HUD по дизайн-системе; полная телеметрия выше
+            // (hud StringBuilder) доступна в debug-панели по клавише `.
+            EnsureHudStyles();
+            float scale = Mathf.Clamp(Screen.height / 1080f, 0.65f, 2f);
+            float refW = Screen.width / scale;
+            float refH = Screen.height / scale;
+            Matrix4x4 previousMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity,
+                new Vector3(scale, scale, 1f));
+            try
             {
-                var tex = new Texture2D(1, 1);
-                tex.SetPixel(0, 0, new Color(0.05f, 0.07f, 0.10f, 0.85f));
-                tex.Apply();
-                hudPanelStyle = new GUIStyle(GUI.skin.box);
-                hudPanelStyle.normal.background = tex;
+                DrawFlightHud(refW, refH, altitude, warp, elements);
+                if (debugHudVisible) DrawDebugHud(refW);
             }
-            GUI.Box(new Rect(10.0f, 10.0f, 760.0f, 240.0f), string.Empty, hudPanelStyle);
-            GUI.Label(new Rect(20.0f, 20.0f, 740.0f, 220.0f), hud.ToString());
-            GUI.Box(new Rect(10.0f, 254.0f, 990.0f, 66.0f), string.Empty, hudPanelStyle);
-            GUI.Label(
-                new Rect(20.0f, 262.0f, 970.0f, 52.0f),
-                "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero controls | V SAS\n" +
-                "F cockpit/exterior | E EVA/dock | G add node | ,/. warp | R reset\n" +
-                "EVA: WASD + SPACE/Q jetpack (inertial) | dock needs <=5 m and <=0.5 m/s relative");
+            finally
+            {
+                GUI.matrix = previousMatrix;
+            }
         }
     }
 }
