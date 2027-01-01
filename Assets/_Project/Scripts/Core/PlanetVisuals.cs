@@ -266,6 +266,14 @@ namespace OrbitalSimulator.Core
             if (camera != null)
             {
                 camera.nearClipPlane = (float)ComputeNearPlane(altitude);
+                // Far у поверхности уменьшаем: при постоянном 3.5e9 м карты
+                // теней теряют точность глубины (весь диапазон уходит на
+                // межпланетные дистанции). С высотой far растёт и к ~1000 км
+                // перекрывает Луну (384 млн м) и Марс.
+                float far = (float)Math.Min(FarClipDistance,
+                    Math.Max(2.0e4, altitude * 400.0));
+                if (Math.Abs(camera.farClipPlane - far) > 1f)
+                    camera.farClipPlane = far;
             }
         }
 
