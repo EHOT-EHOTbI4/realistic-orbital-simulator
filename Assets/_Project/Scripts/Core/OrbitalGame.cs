@@ -75,6 +75,27 @@ namespace OrbitalSimulator.Core
                       $"shadowDistance={QualitySettings.shadowDistance}, " +
                       $"shadowQuality={QualitySettings.shadows}, " +
                       $"shadowResolution={QualitySettings.shadowResolution}");
+
+            // ДИАГНОСТИКА ТЕНЕЙ: рантайм-солнце вместо сценного, сценное гасится.
+            // Если тени появятся — проблема в объекте сценного света;
+            // если нет — в глобальной конфигурации (камера/каскады/варианты).
+            var sunObject = new GameObject("SunRuntime");
+            sunObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            Light runtimeSun = sunObject.AddComponent<Light>();
+            runtimeSun.type = LightType.Directional;
+            runtimeSun.intensity = 1.35f;
+            runtimeSun.shadows = LightShadows.Hard;
+            runtimeSun.shadowBias = 0.02f;
+            runtimeSun.shadowNormalBias = 0.06f;
+            Debug.Log($"[Lighting] runtime sun shadows={runtimeSun.shadows}");
+            foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+            {
+                if (light.type == LightType.Directional && light != runtimeSun)
+                {
+                    light.intensity = 0f;
+                    Debug.Log($"[Lighting] scene sun '{light.gameObject.name}' zeroed for shadow test");
+                }
+            }
         }
 
         private void Update()
