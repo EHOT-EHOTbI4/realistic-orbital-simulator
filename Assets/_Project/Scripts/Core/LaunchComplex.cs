@@ -209,7 +209,7 @@ namespace OrbitalSimulator.Core
                 new Color(1f, 0.98f, 0.92f), 0.55f);
             // Трос с крюком на пивоте в точке схода стрелы: Ф9 качает
             // пивот вокруг Z, трос и крюк остаются жёстко связаны.
-            cranePivot = new GameObject("CraneTrolley");
+            cranePivot = new GameObject("CraneTrolley").transform;
             cranePivot.transform.SetParent(tower.transform, false);
             cranePivot.transform.localPosition = new Vector3(-6.5f, top + 2.2f, 0f);
             var cable = MeshBuilders.Tube("CraneCable",
