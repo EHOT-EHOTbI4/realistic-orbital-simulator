@@ -961,7 +961,10 @@ namespace OrbitalSimulator.Core
         {
             bool solid = part.Type == RocketPartType.SolidBoosters;
             float nozzleRadius = radius * 0.88f;
-            float flameLength = solid ? half * 4.4f : half * 5.2f;
+            // Длина факела от радиуса сопла (была от высоты детали
+            // двигателя — сопла получались крошечными): ~9 радиусов дают
+            // читаемый столб пламени при диаметре сопла ~2 м.
+            float flameLength = nozzleRadius * (solid ? 8.0f : 9.5f);
 
             var flameRoot = new GameObject("EngineFlame");
             flameRoot.transform.SetParent(root, false);
@@ -969,14 +972,18 @@ namespace OrbitalSimulator.Core
             flameRoot.transform.localRotation = Quaternion.identity;
             flameRoot.transform.localScale = Vector3.one;
 
+            // Расширяющийся профиль «недорасширенного» факела: узкий выход
+            // из сопла, расширение к середине, плавное схлопывание в хвост.
             var profile = new List<Vector2>
             {
                 new Vector2(0f, -flameLength),
-                new Vector2(nozzleRadius * 0.45f, -flameLength * 0.62f),
-                new Vector2(nozzleRadius * 0.82f, -flameLength * 0.30f),
-                new Vector2(nozzleRadius, -0.10f),
-                new Vector2(nozzleRadius * 0.62f, 0f),
-                new Vector2(0f, 0.02f),
+                new Vector2(nozzleRadius * 0.45f, -flameLength * 0.80f),
+                new Vector2(nozzleRadius * 0.92f, -flameLength * 0.58f),
+                new Vector2(nozzleRadius * 1.32f, -flameLength * 0.30f),
+                new Vector2(nozzleRadius * 1.18f, -flameLength * 0.10f),
+                new Vector2(nozzleRadius * 0.92f, -0.02f),
+                new Vector2(nozzleRadius * 0.55f, 0f),
+                new Vector2(0f, 0.03f),
             };
             Mesh flameMesh = MeshBuilders.Lathe("Flame", profile, 24, 1f);
             AddChildMesh(flameRoot.transform, "FlameOuter", flameMesh,
@@ -985,13 +992,29 @@ namespace OrbitalSimulator.Core
                 EngineFlameMaterial(true), Vector3.zero, Quaternion.identity);
             core.transform.localScale = new Vector3(0.45f, 0.55f, 0.45f);
 
+            // Световые пятна на корпусе/стартовом столе: два аддитивных
+            // билборда — у среза сопла и в средней трети факела.
+            MeshRenderer glowNear = AddChildMesh(flameRoot.transform, "FlameGlowNear",
+                BillboardFX.SpriteQuad(),
+                BillboardFX.GlowMaterial(new Color(1f, 0.62f, 0.22f, 0.9f)),
+                new Vector3(0f, -flameLength * 0.06f, 0f), Quaternion.identity);
+            glowNear.transform.localScale = new Vector3(
+                nozzleRadius * 5.5f, nozzleRadius * 5.5f, 1f);
+            MeshRenderer glowMid = AddChildMesh(flameRoot.transform, "FlameGlowMid",
+                BillboardFX.SpriteQuad(),
+                BillboardFX.GlowMaterial(new Color(1f, 0.45f, 0.12f, 0.7f)),
+                new Vector3(0f, -flameLength * 0.35f, 0f), Quaternion.identity);
+            glowMid.transform.localScale = new Vector3(
+                nozzleRadius * 4.2f, nozzleRadius * 4.2f, 1f);
+
             var lightObject = new GameObject("EngineLight");
             lightObject.transform.SetParent(flameRoot.transform, false);
-            lightObject.transform.localPosition = new Vector3(0f, -0.6f, 0f);
+            lightObject.transform.localPosition =
+                new Vector3(0f, -flameLength * 0.18f, 0f);
             var light = lightObject.AddComponent<Light>();
             light.type = LightType.Point;
-            light.color = new Color(1f, 0.55f, 0.18f);
-            light.range = 14f;
+            light.color = new Color(1f, 0.58f, 0.22f);
+            light.range = 34f;
             light.intensity = 0f;
 
             flameRoot.SetActive(false);
@@ -1021,14 +1044,14 @@ namespace OrbitalSimulator.Core
             material.renderQueue = 3000;
             if (core)
             {
-                material.color = new Color(1f, 0.85f, 0.45f, 0.85f);
-                material.SetColor("_EmissionColor", new Color(1f, 0.80f, 0.35f) * 3.0f);
+                material.color = new Color(1f, 0.88f, 0.55f, 0.9f);
+                material.SetColor("_EmissionColor", new Color(1f, 0.86f, 0.5f) * 4.0f);
                 flameCoreMaterial = material;
             }
             else
             {
-                material.color = new Color(1f, 0.48f, 0.10f, 0.42f);
-                material.SetColor("_EmissionColor", new Color(1f, 0.42f, 0.08f) * 2.2f);
+                material.color = new Color(1f, 0.45f, 0.10f, 0.45f);
+                material.SetColor("_EmissionColor", new Color(1f, 0.38f, 0.06f) * 2.6f);
                 flameOuterMaterial = material;
             }
             return material;
@@ -1108,7 +1131,7 @@ namespace OrbitalSimulator.Core
                         (0.30f + 0.85f * level) * flicker,
                         width);
                 }
-                if (plume.Light != null) plume.Light.intensity = burning ? level * 3f : 0f;
+                if (plume.Light != null) plume.Light.intensity = burning ? level * 5f : 0f;
                 if (burning && plume.MainVessel)
                 {
                     float spawnDt = Time.deltaTime;
@@ -1271,8 +1294,10 @@ namespace OrbitalSimulator.Core
             exhaustHolder.position = orbitalGame.OriginController.WorldToLocalFloat(
                 new DoubleVector3(0.0, environment.Radius, 0.0));
             orbitalGame.OriginController.Register(exhaustHolder);
-            Mesh puffMesh = MeshBuilders.Lathe("ExhaustPuff", MeshBuilders.CapsuleProfile(0.5f, 1f), 10);
-            Material puffMaterial = ExhaustPuffMaterial();
+            // Мягкие билборды вместо капсул: «шары» из лейтра выглядели
+            // как оторванные твёрдые объекты в кадре ascent.
+            Mesh puffMesh = BillboardFX.SpriteQuad();
+            Material puffMaterial = BillboardFX.SmokeMaterial();
             for (int i = 0; i < 80; i++)
             {
                 var node = new GameObject("Puff");
@@ -1285,22 +1310,6 @@ namespace OrbitalSimulator.Core
                 node.SetActive(false);
                 exhaustPuffs.Add(new ExhaustPuff { Node = node.transform });
             }
-        }
-
-        private static Material exhaustPuffMaterial;
-
-        private static Material ExhaustPuffMaterial()
-        {
-            if (exhaustPuffMaterial != null) return exhaustPuffMaterial;
-            var material = new Material(Shader.Find("Standard"));
-            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            material.SetInt("_ZWrite", 0);
-            material.EnableKeyword("_ALPHABLEND_ON");
-            material.color = new Color(0.68f, 0.62f, 0.52f, 0.30f);
-            material.renderQueue = 3000;
-            exhaustPuffMaterial = material;
-            return material;
         }
 
         private ExhaustPuff NextPuff()
@@ -1327,8 +1336,8 @@ namespace OrbitalSimulator.Core
             puff.Node.position = worldPosition + exhaustDir * 0.6f;
             puff.Age = 0f;
             puff.Life = UnityEngine.Random.Range(1.2f, 1.9f);
-            puff.StartScale = 0.30f + level * 0.5f;
-            puff.Grow = 2.6f;
+            puff.StartScale = 0.55f + level * 0.9f;
+            puff.Grow = 3.2f;
             puff.Drag = 2.2f;
             puff.Flatten = 1f;
             puff.Node.localScale = Vector3.one * puff.StartScale;
@@ -1351,8 +1360,8 @@ namespace OrbitalSimulator.Core
             puff.Velocity = radial * (3f + 5f * level) + up * 0.6f;
             puff.Age = 0f;
             puff.Life = UnityEngine.Random.Range(1.6f, 2.6f);
-            puff.StartScale = UnityEngine.Random.Range(0.9f, 1.5f);
-            puff.Grow = 3.0f;
+            puff.StartScale = UnityEngine.Random.Range(1.3f, 2.2f);
+            puff.Grow = 3.4f;
             puff.Drag = 0.9f;
             puff.Flatten = 0.5f;
             puff.Node.localScale = new Vector3(

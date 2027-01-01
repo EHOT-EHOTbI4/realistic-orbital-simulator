@@ -5,6 +5,8 @@ Shader "OrbitalSimulator/Atmosphere"
         _AtmoColor ("Atmosphere Color", Color) = (0.35, 0.55, 1.0, 1.0)
         _Power ("Fresnel Power", Float) = 3.5
         _Intensity ("Intensity", Float) = 1.6
+        _FadeStart ("Camera Fade Start (m)", Float) = 60000
+        _FadeEnd ("Camera Fade End (m)", Float) = 240000
         _SunDirection ("Sun Direction (world)", Vector) = (1, 0, 0, 0)
     }
 
@@ -33,6 +35,8 @@ Shader "OrbitalSimulator/Atmosphere"
             float4 _AtmoColor;
             float _Power;
             float _Intensity;
+            float _FadeStart;
+            float _FadeEnd;
             float4 _SunDirection;
 
             struct appdata
@@ -62,14 +66,22 @@ Shader "OrbitalSimulator/Atmosphere"
             half4 frag(v2f i) : SV_Target
             {
                 float3 normal = normalize(i.worldNormal);
-                float3 viewDir = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float3 toCamera = _WorldSpaceCameraPos - i.worldPos;
+                float camDistance = length(toCamera);
+                float3 viewDir = normalize(toCamera);
                 float fresnel = pow(clamp(
                     1.0 - abs(dot(viewDir, normal)), 0.0, 1.0), _Power);
                 float sunAmount = clamp(
                     dot(normal, normalize(_SunDirection.xyz)) * 0.5 + 0.5,
                     0.0, 1.0);
+                // Ближние к камере фрагменты оболочки (пол под камерой на
+                // подъёме, стенка над головой на орбите) гасим: на скользящих
+                // углах Fresnel складывался в пересвет и белую рваную полосу.
+                float fade = clamp(
+                    (camDistance - _FadeStart) / (_FadeEnd - _FadeStart),
+                    0.0, 1.0);
                 float3 col = _AtmoColor.rgb * fresnel * _Intensity *
-                    (0.25 + 0.75 * sunAmount);
+                    (0.25 + 0.75 * sunAmount) * fade;
                 return half4(col, 1.0);
             }
             ENDCG

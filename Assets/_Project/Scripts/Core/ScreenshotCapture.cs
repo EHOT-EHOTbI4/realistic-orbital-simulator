@@ -139,25 +139,34 @@ namespace OrbitalSimulator.Core
         {
             if (camera == null || vessel == null) return;
 
-            Vector3 center = vessel.position + vessel.up * 3.0f;
+            // Цель и офсет подбирались по скриншотам Ф10: pad смотрел в
+            // пустое небо над ракетой, ascent не показывал облака/столб
+            // пламени целиком. Пусть каждая поза кадра фиксирует и высоту
+            // центра внимания, и офсет камеры.
+            Vector3 center;
             Vector3 offset;
             switch (shotName)
             {
                 case "complex":
                     // Wide three-quarter view: rocket + service tower in
                     // the foreground, VAB and fuel farm receding behind.
-                    offset = new Vector3(95f, 42f, -120f);
+                    center = vessel.position + vessel.up * 8f;
+                    offset = new Vector3(95f, 44f, -120f);
                     break;
                 case "ascent":
-                    offset = new Vector3(34f, -10f, -46f);
+                    center = vessel.position + vessel.up * 4f;
+                    offset = new Vector3(34f, -14f, -50f);
                     break;
                 case "orbit":
+                    center = vessel.position + vessel.up * 4f;
                     offset = new Vector3(28f, 10f, -38f);
                     break;
                 case "pad":
                 default:
-                    // Same framing as the in-game pad preset (Digit2).
-                    offset = new Vector3(27f, -18f, 0f);
+                    // Полноракурсный кадр: постамент под ногами, башня
+                    // рядом, верх стека в кадре (не «башня в пустоте»).
+                    center = vessel.position + vessel.up * 9f;
+                    offset = new Vector3(22f, -6f, -16f);
                     break;
             }
 

@@ -62,13 +62,18 @@ jobs:
       - name: Install headless rendering tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb mesa-utils
+          sudo apt-get install -y xvfb mesa-utils mesa-vulkan-drivers libvulkan1
 
       - name: Capture screenshots
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           MESA_GL_VERSION_OVERRIDE: '3.3'
           GALLIUM_DRIVER: llvmpipe
+          MESA_SHADER_CACHE_DISABLE: 'true'
+          # Софтверный Vulkan (lavapipe) — единственный шанс увидеть
+          # настоящие тени в CI: llvmpipe/GL тени не рендерит.
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: |
           set -euo pipefail
           EXE=""
@@ -90,21 +95,32 @@ jobs:
           for shot in pad complex ascent orbit; do
             echo "Capturing $shot"
             set +e
-            timeout 240s xvfb-run -a -s "-screen 0 1280x720x24" "$EXE" \
-              -screen-width 1280 -screen-height 720 -screen-fullscreen 0 \
-              -force-glcore \
-              -screenshotMode -screenshotShot "$shot" \
-              -screenshotDir "$PWD/screenshots" -screenshotWarmup 150 \
-              -logFile "$PWD/screenshots/$shot.log"
-            status=$?
+            # Сначала Vulkan (тени), затем GL-фоллбэк: кадр считается
+            # снятым, если PNG появился с любым бэкендом.
+            captured=""
+            for backend in "-force-vulkan" "-force-glcore"; do
+              rm -f "screenshots/$shot.png"
+              timeout 240s xvfb-run -a -s "-screen 0 1280x720x24" "$EXE" \
+                -screen-width 1280 -screen-height 720 -screen-fullscreen 0 \
+                $backend \
+                -screenshotMode -screenshotShot "$shot" \
+                -screenshotDir "$PWD/screenshots" -screenshotWarmup 150 \
+                -logFile "$PWD/screenshots/$shot.log"
+              status=$?
+              if [ -s "screenshots/$shot.png" ]; then
+                echo "$shot: captured with $backend (player exit $status)"
+                grep -m1 -E "Renderer:|Vulkan device|Vulkan API|OpenGL" \
+                  "screenshots/$shot.log" || true
+                captured="$backend"
+                break
+              fi
+              echo "$shot: no PNG with $backend (player exit $status)"
+            done
             set -e
-            if [ ! -s "screenshots/$shot.png" ]; then
-              echo "Screenshot $shot was not produced (player exit $status)"
+            if [ -z "$captured" ]; then
+              echo "Screenshot $shot was not produced with any backend"
               cat "screenshots/$shot.log" || true
               exit 1
-            fi
-            if [ "$status" -ne 0 ]; then
-              echo "Player exited with $status for $shot; PNG exists, continuing"
             fi
           done
 

@@ -3,7 +3,7 @@
 
 Детерминированно (фиксированные сиды): повторный запуск даёт те же PNG.
 Шум тайлится по долготе (период по X), поэтому на сфере нет шва.
-Выход: Assets/_Project/Resources/Textures/planet_earth.png (2048x1024),
+Выход: Assets/_Project/Resources/Textures/planet_earth.png (3072x1536),
 planet_moon.png и planet_mars.png (1024x512).
 """
 import pathlib
@@ -59,7 +59,7 @@ def to_image(array_rgb):
         np.clip(array_rgb * 255.0, 0, 255).astype(np.uint8), "RGB")
 
 
-def earth_texture(width=2048, height=1024):
+def earth_texture(width=3072, height=1536):
     lat = latitudes(height)[:, None] * np.ones((1, width))
     elev = fbm_tiling(width, height, 6, 7, seed=20261231)
     elev = np.power(elev, 1.25)
@@ -181,9 +181,11 @@ def starfield_texture(width=2048, height=1024):
     img[:, :, 1] += band_light * 0.12
     img[:, :, 2] += band_light * 0.17
 
-    # Звёзды: равномерные точки на сфере, сплат с переносом по X (шов долготы).
+    # Звёзды: равномерные точки на сфере, сплат с переносом по X (шов
+    # долготы). Звезда — 1-2 тексела с крутым спадом: широкие гауссовы
+    # кляксы на скриншотах выглядели как боке, а не как звёзды.
     rng = np.random.default_rng(20261231)
-    count = 7000
+    count = 9000
     star_lon = rng.random(count) * 2.0 * np.pi
     star_lat = np.arcsin(rng.uniform(-1.0, 1.0, count))
     bright = rng.power(0.35, count)
@@ -191,8 +193,13 @@ def starfield_texture(width=2048, height=1024):
     for i in range(count):
         u = (star_lon[i] / (2.0 * np.pi) * width) % width
         v = (0.5 - star_lat[i] / np.pi) * height
-        b = 0.25 + 1.15 * bright[i]
-        radius = 1.0 if bright[i] < 0.85 else 2.0
+        b = 0.30 + 1.25 * bright[i]
+        if bright[i] < 0.55:
+            radius = 0.8
+        elif bright[i] < 0.88:
+            radius = 1.3
+        else:
+            radius = 2.2
         x0 = int(u - 2 * radius - 1)
         x1 = int(u + 2 * radius + 2)
         y0 = max(0, int(v - 2 * radius - 1))
@@ -203,9 +210,9 @@ def starfield_texture(width=2048, height=1024):
         for yy in range(y0, y1):
             for xx in range(x0, x1):
                 d2 = ((xx + 0.5 - u) ** 2 + (yy + 0.5 - v) ** 2) / (radius ** 2)
-                if d2 > 6.0:
+                if d2 > 4.0:
                     continue
-                falloff = np.exp(-d2)
+                falloff = np.exp(-d2 * 3.0)
                 img[yy, xx % width] += color * b * falloff
     return to_image(img)
 

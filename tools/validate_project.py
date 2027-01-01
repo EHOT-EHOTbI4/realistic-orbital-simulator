@@ -156,6 +156,8 @@ for required_text in (
     "ubuntu-6000.7.0f1-linux-il2cpp-4.0.0",
     "xvfb-run",
     "-screenshotMode",
+    "-force-vulkan",
+    "mesa-vulkan-drivers",
     "actions/upload-artifact@v4",
 ):
     require(
