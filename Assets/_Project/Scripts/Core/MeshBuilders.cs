@@ -191,6 +191,13 @@ namespace OrbitalSimulator.Core
             var uvs = new List<Vector2>();
             var triangles = new List<int>();
 
+            // Повторов текстуры по периметру — по его длине (как у Lathe),
+            // иначе большие коробки (здания) тянут зерно на десятки метров.
+            float sectionPerimeter = 0f;
+            for (int j = 0; j < pts; j++)
+                sectionPerimeter += Vector2.Distance(section[j], section[(j + 1) % pts]);
+            float uRepeats = Math.Max(1f, Mathf.Round(sectionPerimeter / uvMeters));
+
             for (int r = 0; r < ringLevels.Length; r++)
             {
                 float y = ringLevels[r].x;
@@ -203,7 +210,7 @@ namespace OrbitalSimulator.Core
                     float x = s.x == 0f ? 0f : Math.Sign(s.x) * Math.Max(0f, Math.Abs(s.x) - shrinkW);
                     float z = s.y == 0f ? 0f : Math.Sign(s.y) * Math.Max(0f, Math.Abs(s.y) - shrinkD);
                     vertices.Add(new Vector3(x, y, z));
-                    uvs.Add(new Vector2((float)j / pts * 2f, (y + halfH) / uvMeters));
+                    uvs.Add(new Vector2((float)j / pts * uRepeats, (y + halfH) / uvMeters));
                 }
             }
 
