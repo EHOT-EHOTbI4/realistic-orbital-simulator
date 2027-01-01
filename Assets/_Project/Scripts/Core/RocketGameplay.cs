@@ -23,6 +23,7 @@ namespace OrbitalSimulator.Core
         [SerializeField] private double launchAltitude = 100.0;
         [SerializeField] private float evaAcceleration = 8.0f;
         [SerializeField] private Transform astronautVisual;
+        private AstronautVisual astronautFigure;
         [SerializeField] private TrajectoryRenderer trajectoryRenderer;
 
         private OrbitalGame orbitalGame;
@@ -377,16 +378,11 @@ namespace OrbitalSimulator.Core
         {
             if (astronautVisual == null)
             {
-                GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                visual.name = "EVA Astronaut";
+                // Сегментный скафандр вместо примитивной капсулы (Ф8).
+                var visual = new GameObject("EVA Astronaut");
                 visual.transform.SetParent(transform, false);
                 visual.transform.localPosition = Vector3.zero;
-                visual.transform.localScale = new Vector3(0.6f, 1.0f, 0.6f);
-                Collider collider = visual.GetComponent<Collider>();
-                if (collider != null) collider.enabled = false;
-                Renderer renderer = visual.GetComponent<Renderer>();
-                if (renderer != null)
-                    renderer.sharedMaterial = SmokeMaterial(new Color(0.92f, 0.94f, 0.97f));
+                astronautFigure = OrbitalSimulator.Core.AstronautVisual.Build(visual.transform);
                 astronautVisual = visual.transform;
             }
             astronautVisual.gameObject.SetActive(false);
@@ -1056,6 +1052,16 @@ namespace OrbitalSimulator.Core
                     astronautVisual.position =
                         orbitalGame.OriginController.WorldToLocalFloat(session.AstronautPosition);
                     astronautVisual.rotation = vessel.rotation;
+                    if (astronautFigure != null)
+                    {
+                        var accelWorld = new Vector3(
+                            (float)evaJetpackAcceleration.X,
+                            (float)evaJetpackAcceleration.Y,
+                            (float)evaJetpackAcceleration.Z);
+                        Vector3 accelLocal =
+                            Quaternion.Inverse(vessel.rotation) * accelWorld;
+                        astronautFigure.Tick(Time.deltaTime, accelLocal);
+                    }
                 }
             }
             SynchronizeSeparatedStageVisuals();
