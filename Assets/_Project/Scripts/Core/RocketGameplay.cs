@@ -44,6 +44,25 @@ namespace OrbitalSimulator.Core
         // Debug-панель (полная телеметрия) отделена от игрового HUD и
         // включается клавишей ` (Backquote); по умолчанию выключена.
         private bool debugHudVisible;
+
+        // Камера (Ф7): свободная орбита вокруг объекта в exterior/EVA,
+        // обзор мышью в interior, пресеты Digit1/2/3. Текущие значения
+        // плавно догоняют целевые (демпфирование), смена режима игры
+        // сбрасывает орбиту в дефолт этого режима.
+        private float camYaw;
+        private float camPitch = 0.09f;
+        private float camDistance = 38f;
+        private float camYawTarget;
+        private float camPitchTarget = 0.09f;
+        private float camDistanceTarget = 38f;
+        private float lookYaw;
+        private float lookPitch;
+        private float lookYawTarget;
+        private float lookPitchTarget;
+        private GameplayMode camMode = GameplayMode.RocketInterior;
+        private bool camModeSeen;
+        private bool padView;
+        private bool chaseView;
         // Инерциальное ускорение ранца на текущий кадр; локальная команда
         // клавиш преобразуется через ориентацию корпуса в ReadEvaAcceleration.
         private DoubleVector3 evaJetpackAcceleration = DoubleVector3.Zero;
@@ -380,6 +399,7 @@ namespace OrbitalSimulator.Core
             if (keyboard == null) return;
 
             double controlDelta = Math.Min(Time.unscaledDeltaTime, MaxFrameSimulationSeconds);
+            HandleCameraInput(keyboard);
             if (keyboard[Key.R].wasPressedThisFrame)
             {
                 ResetGame();
@@ -1075,42 +1095,216 @@ namespace OrbitalSimulator.Core
             SyncCamera();
         }
 
+        private void HandleCameraInput(Keyboard keyboard)
+        {
+            if (keyboard[Key.Digit1].wasPressedThisFrame) ResetCameraView(false);
+            if (keyboard[Key.Digit2].wasPressedThisFrame &&
+                session.Mode == GameplayMode.RocketExterior)
+            {
+                padView = !padView;
+                if (padView) chaseView = false;
+            }
+            if (keyboard[Key.Digit3].wasPressedThisFrame &&
+                session.Mode == GameplayMode.RocketExterior)
+            {
+                chaseView = !chaseView;
+                if (chaseView) padView = false;
+            }
+
+            Mouse mouse = Mouse.current;
+            if (mouse == null) return;
+            Vector2 delta = mouse.delta.ReadValue();
+            bool dragging = mouse.leftButton.isPressed || mouse.rightButton.isPressed;
+            if (dragging && (Mathf.Abs(delta.x) > 0.01f || Mathf.Abs(delta.y) > 0.01f))
+            {
+                padView = false;
+                chaseView = false;
+                const float sens = 0.0042f;
+                if (session.Mode == GameplayMode.RocketInterior)
+                {
+                    lookYawTarget = Mathf.Clamp(lookYawTarget + delta.x * sens, -1.15f, 1.15f);
+                    lookPitchTarget = Mathf.Clamp(lookPitchTarget + delta.y * sens, -0.62f, 0.62f);
+                }
+                else
+                {
+                    camYawTarget += delta.x * sens;
+                    camPitchTarget = Mathf.Clamp(camPitchTarget + delta.y * sens, -1.45f, 1.45f);
+                }
+            }
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) > 0.01f && session.Mode != GameplayMode.RocketInterior)
+            {
+                padView = false;
+                chaseView = false;
+                CameraDistanceLimits(out float minD, out float maxD);
+                camDistanceTarget = Mathf.Clamp(
+                    camDistanceTarget * Mathf.Exp(-scroll * 0.0011f), minD, maxD);
+            }
+            // Клавиатурный зум: колесо недоступно в ряде окружений
+            // (InputSystem под Xvfb не видит wheel-события xdotool).
+            if (session.Mode != GameplayMode.RocketInterior)
+            {
+                float zoomRate = 0f;
+                if (keyboard[Key.Z].isPressed) zoomRate += 1f;
+                if (keyboard[Key.X].isPressed) zoomRate -= 1f;
+                if (zoomRate != 0f)
+                {
+                    padView = false;
+                    chaseView = false;
+                    CameraDistanceLimits(out float minZ, out float maxZ);
+                    camDistanceTarget = Mathf.Clamp(
+                        camDistanceTarget * Mathf.Exp(
+                            -zoomRate * Time.unscaledDeltaTime * 1.6f), minZ, maxZ);
+                }
+            }
+        }
+
+        private void CameraDistanceLimits(out float minD, out float maxD)
+        {
+            if (session.Mode == GameplayMode.Eva)
+            {
+                minD = 1.2f;
+                maxD = 120f;
+                return;
+            }
+            float span = VesselSpanMeters();
+            minD = Mathf.Clamp(span * 0.32f, 4f, 200f);
+            maxD = Mathf.Clamp(span * 220f, 800f, 20000f);
+        }
+
+        private float VesselSpanMeters()
+        {
+            if (assembly == null || assembly.Parts == null || assembly.Parts.Count == 0) return 24f;
+            double minY = double.MaxValue;
+            double maxY = double.MinValue;
+            foreach (RocketPart part in assembly.Parts)
+            {
+                double half = Math.Abs(part.SizeMeters.Y) * 0.5;
+                minY = Math.Min(minY, part.PositionLocal.Y - half);
+                maxY = Math.Max(maxY, part.PositionLocal.Y + half);
+            }
+            double span = maxY - minY;
+            return span > 0.5 && !double.IsNaN(span) ? (float)span : 24f;
+        }
+
+        private void ResetCameraView(bool snap)
+        {
+            padView = false;
+            chaseView = false;
+            lookYawTarget = 0f;
+            lookPitchTarget = 0f;
+            lookYaw = 0f;
+            lookPitch = 0f;
+            if (session.Mode == GameplayMode.Eva)
+            {
+                camYawTarget = 0f;
+                camPitchTarget = 0.36f;
+                camDistanceTarget = 8.5f;
+            }
+            else
+            {
+                camYawTarget = 0f;
+                camPitchTarget = 0.09f;
+                camDistanceTarget = Mathf.Clamp(VesselSpanMeters() * 1.55f, 12f, 800f);
+            }
+            if (snap)
+            {
+                camYaw = camYawTarget;
+                camPitch = camPitchTarget;
+                camDistance = camDistanceTarget;
+            }
+        }
+
         private void SyncCamera()
         {
             Camera camera = orbitalGame.FollowCamera != null ? orbitalGame.FollowCamera : Camera.main;
             Transform rocketTransform = orbitalGame.VesselVisual;
             if (camera == null || rocketTransform == null) return;
 
-            if (session.Mode == GameplayMode.Eva && astronautVisual != null)
+            if (!camModeSeen || session.Mode != camMode)
             {
-                Vector3 offset = rocketTransform.TransformDirection(new Vector3(0.0f, 3.0f, -8.0f));
-                camera.transform.position = astronautVisual.position + offset;
-                LookAt(camera, astronautVisual.position, rocketTransform.up);
+                camMode = session.Mode;
+                camModeSeen = true;
+                ResetCameraView(true);
             }
-            else if (session.Mode == GameplayMode.RocketInterior)
+
+            float dt = Mathf.Max(Time.unscaledDeltaTime, 0f);
+            float damp = 1f - Mathf.Exp(-dt * 10f);
+            float yawDeltaDeg = Mathf.DeltaAngle(
+                camYaw * Mathf.Rad2Deg, camYawTarget * Mathf.Rad2Deg);
+            camYaw += yawDeltaDeg * Mathf.Deg2Rad * damp;
+            camPitch += (camPitchTarget - camPitch) * damp;
+            camDistance += (camDistanceTarget - camDistance) * damp;
+
+            if (session.Mode == GameplayMode.RocketInterior)
             {
                 // Вид вдоль корпуса назад от носа: весь стек уходит вдаль
                 // вниз по кадру. Вперёд от командного модуля полезная
                 // нагрузка закрывает обзор на этой компоновке, а сбоку
                 // корпус под широким углом не помещается в FOV 60°.
-                camera.transform.position = rocketTransform.position +
+                // Drag мыши добавляет обзорные yaw/pitch-офсеты.
+                lookYaw += (lookYawTarget - lookYaw) * damp;
+                lookPitch += (lookPitchTarget - lookPitch) * damp;
+                Vector3 pos = rocketTransform.position +
                     rocketTransform.up * 6.8f - rocketTransform.forward * 2.4f;
-                LookAt(camera,
+                camera.transform.position = pos;
+                Vector3 baseForward = (
                     rocketTransform.position - rocketTransform.up * 16.0f -
-                    rocketTransform.forward * 0.6f,
-                    rocketTransform.forward);
+                    rocketTransform.forward * 0.6f - pos).normalized;
+                Quaternion yawQ = Quaternion.AngleAxis(
+                    lookYaw * Mathf.Rad2Deg, rocketTransform.up);
+                Vector3 fwd = yawQ * baseForward;
+                Vector3 right = Vector3.Cross(rocketTransform.up, fwd);
+                if (right.sqrMagnitude > 0.001f)
+                {
+                    right.Normalize();
+                    fwd = Quaternion.AngleAxis(-lookPitch * Mathf.Rad2Deg, right) * fwd;
+                }
+                camera.transform.rotation =
+                    Quaternion.LookRotation(fwd, yawQ * rocketTransform.forward);
+                return;
             }
-            else
+
+            bool eva = session.Mode == GameplayMode.Eva && astronautVisual != null;
+            Vector3 center = eva
+                ? astronautVisual.position
+                : rocketTransform.position + rocketTransform.up * 3.0f;
+            Quaternion frame = rocketTransform.rotation;
+
+            if (!eva && padView)
             {
-                // Exterior: умеренная дистанция (~37 м вместо 85 м), а «верх»
-                // кадра задан осью корпуса. Раньше верхом было мировое +Y,
-                // и вертикально стоящая ракета выглядела лежащей на боку.
-                camera.transform.position = rocketTransform.position +
-                    rocketTransform.up * 6.0f - rocketTransform.forward * 36.0f;
-                LookAt(camera,
-                    rocketTransform.position + rocketTransform.up * 3.0f,
-                    rocketTransform.up);
+                // Пресет «у земли»: сбоку и ниже центра — на старте это
+                // ракурс с уровня площадки (~4-5 м над бетоном).
+                camera.transform.position = center +
+                    frame * new Vector3(27f, -18f, 0f);
+                LookAt(camera, center, rocketTransform.up);
+                return;
             }
+            if (!eva && chaseView && rocket != null && rocket.Velocity.Length > 2.0)
+            {
+                // Трёхчетвертной chase: строго за кормой при вертикальном
+                // взлёте камера оказывается в сопле — добавляем боковой
+                // и верхний сдвиги, дистанция масштабируется от орбиты.
+                DoubleVector3 v = rocket.Velocity;
+                var dir = new Vector3((float)v.X, (float)v.Y, (float)v.Z).normalized;
+                Vector3 side = Vector3.Cross(dir, rocketTransform.up);
+                side = side.sqrMagnitude > 0.01f
+                    ? side.normalized
+                    : rocketTransform.right;
+                camera.transform.position = center - dir * (camDistance * 0.55f) +
+                    side * (camDistance * 0.50f) +
+                    rocketTransform.up * (camDistance * 0.42f);
+                LookAt(camera, center, rocketTransform.up);
+                return;
+            }
+
+            // Свободная орбита в системе корпуса: yaw=0/pitch≈0 смотрит
+            // с носа вбок-«спереди» (прежний дефолтный ракурс exterior).
+            float cosP = Mathf.Cos(camPitch);
+            var localDir = new Vector3(
+                Mathf.Sin(camYaw) * cosP, Mathf.Sin(camPitch), -Mathf.Cos(camYaw) * cosP);
+            camera.transform.position = center + frame * localDir * camDistance;
+            LookAt(camera, center, rocketTransform.up);
         }
 
         private static void LookAt(Camera camera, Vector3 target, Vector3 upHint)
@@ -1337,11 +1531,12 @@ namespace OrbitalSimulator.Core
             }
 
             // Подсказки управления слева внизу.
-            var help = new Rect(pad, refH - 108f, 620f, 84f);
+            var help = new Rect(pad, refH - 128f, 620f, 104f);
             HudPanel(help);
-            GUI.Label(new Rect(help.x + 18f, help.y + 10f, help.width - 36f, 66f),
+            GUI.Label(new Rect(help.x + 18f, help.y + 10f, help.width - 36f, 88f),
                 "W/S throttle | SPACE engine | T stage | I/K pitch J/L yaw U/O roll | B zero | V SAS\n" +
                 "F view | E EVA/dock | G maneuver node | ,/. warp | R reset | ` debug\n" +
+                "Camera: drag orbit/look | wheel or Z/X zoom | 1 reset | 2 pad | 3 chase\n" +
                 "EVA jetpack: WASD + SPACE/Q (inertial)", hudSmallStyle);
 
             // Прицел в ракетных режимах.
