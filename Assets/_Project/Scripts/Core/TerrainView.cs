@@ -106,7 +106,10 @@ namespace OrbitalSimulator.Core
                 for (int i = 0; i < chainTop.Length; i++)
                 {
                     Vector3 top = vertices[chainTop[i]];
-                    skirtVertices.Add(new Vector3(top.x, top.y - 30f, top.z));
+                    // Откос наружу на 400 м и вниз на 20 м: пересекает сферу
+                    // планеты и прячет квадратную границу участка.
+                    Vector3 bottom = top + outward * 400f + new Vector3(0f, -20f, 0f);
+                    skirtVertices.Add(bottom);
                     skirtNormals.Add(outward);
                     skirtUvs.Add(uvs[chainTop[i]]);
                 }
@@ -116,8 +119,12 @@ namespace OrbitalSimulator.Core
                     int t1 = chainTop[i + 1];
                     int b0 = firstBottom + i;
                     int b1 = firstBottom + i + 1;
+                    // Обе намотки: откос виден снаружи при любой конвенции,
+                    // обратная отсекается отсечением (cull) сама.
                     skirtTriangles.Add(t0); skirtTriangles.Add(b0); skirtTriangles.Add(t1);
                     skirtTriangles.Add(t1); skirtTriangles.Add(b0); skirtTriangles.Add(b1);
+                    skirtTriangles.Add(t0); skirtTriangles.Add(t1); skirtTriangles.Add(b0);
+                    skirtTriangles.Add(t1); skirtTriangles.Add(b1); skirtTriangles.Add(b0);
                 }
             }
 
