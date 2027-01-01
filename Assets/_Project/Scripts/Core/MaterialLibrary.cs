@@ -41,6 +41,21 @@ namespace OrbitalSimulator.Core
                 { MaterialKind.Hazard, "mat_hazard" },
             };
 
+        // Скалярные metallic/glossiness по видам: те же значения, что лежат
+        // в metallicGloss-картах генератора. Нужны, если карта по какой-то
+        // причине не применилась: скаляр 1.0 без карты дал бы чёрный металл.
+        private static readonly Dictionary<MaterialKind, Vector2> scalars =
+            new Dictionary<MaterialKind, Vector2>
+            {
+                { MaterialKind.PaintedWhite, new Vector2(0.08f, 0.52f) },
+                { MaterialKind.PaintedGrey, new Vector2(0.25f, 0.42f) },
+                { MaterialKind.Concrete, new Vector2(0.0f, 0.22f) },
+                { MaterialKind.Asphalt, new Vector2(0.0f, 0.14f) },
+                { MaterialKind.DarkMetal, new Vector2(0.88f, 0.45f) },
+                { MaterialKind.RustMetal, new Vector2(0.40f, 0.30f) },
+                { MaterialKind.Hazard, new Vector2(0.12f, 0.38f) },
+            };
+
         public static Material Get(MaterialKind kind)
         {
             return GetTinted(kind, Color.white, 1f, string.Empty);
@@ -72,20 +87,33 @@ namespace OrbitalSimulator.Core
                 material.mainTextureScale = new Vector2(textureScale, textureScale);
             }
             if (albedo != null && material.HasProperty("_Color")) material.color = tint;
-            if (normal != null && material.HasProperty("_BumpMap"))
+            bool normalApplied = false;
+            if (normal != null && normal.width > 1 && material.HasProperty("_BumpMap"))
             {
                 material.SetTexture("_BumpMap", normal);
                 material.SetTextureScale("_BumpMap", new Vector2(textureScale, textureScale));
                 material.SetFloat("_BumpScale", 1.0f);
                 material.EnableKeyword("_NORMALMAP");
+                normalApplied = true;
             }
-            if (gloss != null && material.HasProperty("_MetallicGlossMap"))
+
+            bool glossApplied = false;
+            if (gloss != null && gloss.width > 1 && material.HasProperty("_MetallicGlossMap"))
             {
                 material.SetTexture("_MetallicGlossMap", gloss);
                 material.SetTextureScale("_MetallicGlossMap", new Vector2(textureScale, textureScale));
                 material.SetFloat("_Metallic", 1.0f);
                 material.SetFloat("_Glossiness", 1.0f);
+                glossApplied = true;
             }
+            if (!glossApplied && scalars.TryGetValue(kind, out Vector2 scalar))
+            {
+                if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", scalar.x);
+                if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", scalar.y);
+            }
+
+            Debug.Log($"[MatLib] {material.name}: shader={shader != null ? shader.name : "null"} " +
+                      $"albedo={albedo != null} normal={normalApplied} gloss={glossApplied}");
             material.name = "ROS_" + kind + keySuffix;
 
             cache[key] = material;
