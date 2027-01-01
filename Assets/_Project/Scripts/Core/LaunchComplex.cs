@@ -230,13 +230,13 @@ namespace OrbitalSimulator.Core
                 tops[i] = new Vector3(x, gy + 30.2f, z);
             }
 
-            // Провода-прогибы между вершинами (и одна диагональ).
+            // Провода-прогибы между вершинами — только периметр квадрата:
+            // диагональ над центром ракета проходила бы навылет.
             for (int i = 0; i < spots.Length; i++)
             {
                 int next = (i + 1) % spots.Length;
                 AddSagWire(parent.transform, tops[i], tops[next]);
             }
-            AddSagWire(parent.transform, tops[0], tops[2]);
         }
 
         private static void AddSagWire(Transform parent, Vector3 a, Vector3 b)
