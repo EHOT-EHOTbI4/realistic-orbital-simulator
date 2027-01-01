@@ -56,7 +56,7 @@ namespace OrbitalSimulator.Core
             RenderSettings.defaultReflectionMode =
                 UnityEngine.Rendering.DefaultReflectionMode.Skybox;
 
-            QualitySettings.shadowDistance = 600f;
+            QualitySettings.shadowDistance = 150f;
             QualitySettings.shadowResolution = ShadowResolution.High;
             int configured = 0;
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
@@ -84,9 +84,10 @@ namespace OrbitalSimulator.Core
             Light runtimeSun = sunObject.AddComponent<Light>();
             runtimeSun.type = LightType.Directional;
             runtimeSun.intensity = 1.35f;
-            runtimeSun.shadows = LightShadows.Hard;
-            runtimeSun.shadowBias = 0.02f;
-            runtimeSun.shadowNormalBias = 0.06f;
+            runtimeSun.shadows = LightShadows.Soft;
+            runtimeSun.shadowBias = 0.0f;
+            runtimeSun.shadowNormalBias = 0.0f;
+            runtimeSun.shadowNearPlane = 0.5f;
             Debug.Log($"[Lighting] runtime sun shadows={runtimeSun.shadows}");
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
