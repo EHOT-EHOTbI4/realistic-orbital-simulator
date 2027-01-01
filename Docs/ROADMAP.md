@@ -67,6 +67,14 @@ and neutral engineering part names. No third-party trademarks.
 - [x] Procedural Earth/Moon/Mars albedo, Fresnel atmosphere shells and
       day-to-space skybox (`PlanetVisuals`, `Tools/generate_planet_textures.py`,
       heavy binaries through Git LFS).
+- [x] Local terrain at the launch pole: one heightmap drives both the mesh
+      (`TerrainView`) and surface contact physics (`TerrainModel` in
+      `RocketFlightState`/`GameplaySession`), procedural albedo+normal with
+      roads and concrete aprons (`Tools/generate_terrain.py`).
+- [x] Shared PBR material library (Built-in RP for now; HDRP migration is a
+      separate editor step): painted metal, concrete, asphalt, dark/rusted
+      metal, hazard stripes (`MaterialLibrary`, `Tools/generate_materials.py`).
+      Rocket parts are already repainted through it.
 - [ ] Height maps, layered clouds and full PBR sets.
 
 ## Stage 4 — VAB and flight UI
