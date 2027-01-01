@@ -24,6 +24,26 @@ namespace OrbitalSimulator.Core
         [SerializeField] private float evaAcceleration = 8.0f;
         [SerializeField] private Transform astronautVisual;
         private AstronautVisual astronautFigure;
+
+        // Частицы выхлопа и пыль площадки (Ф9): пул мешей-сфер под общим
+        // холдером, зарегистрированным в FloatingOrigin (сдвигается при
+        // rebase вместе с миром). Симуляция — в локальных осях холдера.
+        private readonly List<ExhaustPuff> exhaustPuffs = new List<ExhaustPuff>();
+        private Transform exhaustHolder;
+        private float exhaustAccumulator;
+        private float dustAccumulator;
+
+        private sealed class ExhaustPuff
+        {
+            public Transform Node;
+            public Vector3 Velocity;
+            public float Age;
+            public float Life;
+            public float StartScale;
+            public float Grow;
+            public float Drag;
+            public float Flatten = 1f;
+        }
         [SerializeField] private TrajectoryRenderer trajectoryRenderer;
 
         private OrbitalGame orbitalGame;
@@ -1089,7 +1109,29 @@ namespace OrbitalSimulator.Core
                         width);
                 }
                 if (plume.Light != null) plume.Light.intensity = burning ? level * 3f : 0f;
+                if (burning && plume.MainVessel)
+                {
+                    float spawnDt = Time.deltaTime;
+                    exhaustAccumulator += spawnDt * (5f + 24f * level);
+                    while (exhaustAccumulator >= 1f)
+                    {
+                        exhaustAccumulator -= 1f;
+                        SpawnExhaustPuff(plume.Root.position, level, orbitalGame.VesselVisual);
+                    }
+                    double altitudeAboveSurface = rocket.Position.Length - environment.Radius;
+                    if (altitudeAboveSurface < 45.0)
+                    {
+                        dustAccumulator += spawnDt * 26f * level;
+                        while (dustAccumulator >= 1f)
+                        {
+                            dustAccumulator -= 1f;
+                            SpawnDustPuff(plume.Root.position, level,
+                                orbitalGame.VesselVisual, (float)altitudeAboveSurface);
+                        }
+                    }
+                }
             }
+            UpdateExhaustPuffs(Time.deltaTime);
             if (trajectoryRenderer != null)
             {
                 trajectoryRenderer.Render(
@@ -1218,6 +1260,124 @@ namespace OrbitalSimulator.Core
                 camYaw = camYawTarget;
                 camPitch = camPitchTarget;
                 camDistance = camDistanceTarget;
+            }
+        }
+
+        private void EnsureExhaustPool()
+        {
+            if (exhaustHolder != null) return;
+            exhaustHolder = new GameObject("ExhaustPuffs").transform;
+            exhaustHolder.SetParent(transform, false);
+            exhaustHolder.position = orbitalGame.OriginController.WorldToLocalFloat(
+                new DoubleVector3(0.0, environment.Radius, 0.0));
+            orbitalGame.OriginController.Register(exhaustHolder);
+            Mesh puffMesh = MeshBuilders.Lathe("ExhaustPuff", MeshBuilders.CapsuleProfile(0.5f, 1f), 10);
+            Material puffMaterial = ExhaustPuffMaterial();
+            for (int i = 0; i < 80; i++)
+            {
+                var node = new GameObject("Puff");
+                node.transform.SetParent(exhaustHolder, false);
+                var filter = node.AddComponent<MeshFilter>();
+                filter.sharedMesh = puffMesh;
+                var renderer = node.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = puffMaterial;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                node.SetActive(false);
+                exhaustPuffs.Add(new ExhaustPuff { Node = node.transform });
+            }
+        }
+
+        private static Material exhaustPuffMaterial;
+
+        private static Material ExhaustPuffMaterial()
+        {
+            if (exhaustPuffMaterial != null) return exhaustPuffMaterial;
+            var material = new Material(Shader.Find("Standard"));
+            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetInt("_ZWrite", 0);
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.color = new Color(0.68f, 0.62f, 0.52f, 0.30f);
+            material.renderQueue = 3000;
+            exhaustPuffMaterial = material;
+            return material;
+        }
+
+        private ExhaustPuff NextPuff()
+        {
+            foreach (ExhaustPuff puff in exhaustPuffs)
+                if (!puff.Node.gameObject.activeSelf) return puff;
+            return exhaustPuffs[0];
+        }
+
+        private void SpawnExhaustPuff(Vector3 worldPosition, float level, Transform vesselVisual)
+        {
+            EnsureExhaustPool();
+            ExhaustPuff puff = NextPuff();
+            Vector3 exhaustDir = vesselVisual.rotation * Vector3.down;
+            DoubleVector3 v = rocket.Velocity;
+            var rocketVel = new Vector3((float)v.X, (float)v.Y, (float)v.Z);
+            Vector3 spread = new Vector3(
+                UnityEngine.Random.Range(-1f, 1f),
+                UnityEngine.Random.Range(-1f, 1f),
+                UnityEngine.Random.Range(-1f, 1f)) * 0.8f;
+            // Атмосфера у полюса в инерциальной системе почти неподвижна:
+            // дым быстро теряет скорость полёта (Drag), оставаясь следом.
+            puff.Velocity = rocketVel * 0.15f + exhaustDir * (6f + 15f * level) + spread;
+            puff.Node.position = worldPosition + exhaustDir * 0.6f;
+            puff.Age = 0f;
+            puff.Life = UnityEngine.Random.Range(1.2f, 1.9f);
+            puff.StartScale = 0.30f + level * 0.5f;
+            puff.Grow = 2.6f;
+            puff.Drag = 2.2f;
+            puff.Flatten = 1f;
+            puff.Node.localScale = Vector3.one * puff.StartScale;
+            puff.Node.gameObject.SetActive(true);
+        }
+
+        private void SpawnDustPuff(Vector3 nozzleWorld, float level,
+            Transform vesselVisual, float altitudeAboveSurface)
+        {
+            EnsureExhaustPool();
+            ExhaustPuff puff = NextPuff();
+            Vector3 up = vesselVisual.up;
+            float drop = Mathf.Clamp(altitudeAboveSurface - 17f, 1.5f, 26f);
+            Vector3 center = nozzleWorld - up * drop;
+            float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            float radius = UnityEngine.Random.Range(3f, 9f);
+            Vector3 radial = vesselVisual.right * Mathf.Cos(angle) +
+                vesselVisual.forward * Mathf.Sin(angle);
+            puff.Node.position = center + radial * radius + up * UnityEngine.Random.Range(0f, 0.5f);
+            puff.Velocity = radial * (3f + 5f * level) + up * 0.6f;
+            puff.Age = 0f;
+            puff.Life = UnityEngine.Random.Range(1.6f, 2.6f);
+            puff.StartScale = UnityEngine.Random.Range(0.9f, 1.5f);
+            puff.Grow = 3.0f;
+            puff.Drag = 0.9f;
+            puff.Flatten = 0.5f;
+            puff.Node.localScale = new Vector3(
+                puff.StartScale, puff.StartScale * puff.Flatten, puff.StartScale);
+            puff.Node.gameObject.SetActive(true);
+        }
+
+        private void UpdateExhaustPuffs(float deltaTime)
+        {
+            foreach (ExhaustPuff puff in exhaustPuffs)
+            {
+                if (!puff.Node.gameObject.activeSelf) continue;
+                puff.Age += deltaTime;
+                if (puff.Age >= puff.Life)
+                {
+                    puff.Node.gameObject.SetActive(false);
+                    continue;
+                }
+                puff.Velocity *= Mathf.Max(0f, 1f - deltaTime * puff.Drag);
+                puff.Node.localPosition += puff.Velocity * deltaTime;
+                float k = puff.Age / puff.Life;
+                float scale = puff.StartScale * (1f + (puff.Grow - 1f) * k);
+                if (k > 0.8f) scale *= 1f - (k - 0.8f) / 0.2f;
+                scale = Mathf.Max(scale, 0.001f);
+                puff.Node.localScale = new Vector3(scale, scale * puff.Flatten, scale);
             }
         }
 
@@ -1480,9 +1640,13 @@ namespace OrbitalSimulator.Core
 
             float thrY = apoY + 56f;
             GUI.Label(new Rect(x, thrY, 160f, 18f), "THROTTLE", hudLabelStyle);
+            Color engineChipColor = assembly.AnyEngineIgnited
+                ? Color.Lerp(HudGood, new Color(0.75f, 1f, 0.8f),
+                    0.5f + 0.5f * Mathf.Sin(Time.time * 6f))
+                : HudTextDim;
             HudChip(new Rect(x + w - 210f, thrY - 2f, 92f, 22f),
                 assembly.AnyEngineIgnited ? "ENG ON" : "ENG OFF",
-                assembly.AnyEngineIgnited ? HudGood : HudTextDim);
+                engineChipColor);
             GUI.Label(new Rect(x + w - 106f, thrY - 3f, 88f, 24f),
                 rocket.Throttle.ToString("P0", CultureInfo.InvariantCulture), hudValueStyle);
             HudBar(new Rect(x, thrY + 24f, w, 13f), (float)rocket.Throttle, HudAccent);

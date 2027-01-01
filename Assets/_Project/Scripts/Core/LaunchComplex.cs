@@ -28,6 +28,20 @@ namespace OrbitalSimulator.Core
         private Material orangeMat;
         private Material lensMat;
 
+        // Анимации Ф9: кабина лифта, качание крюка крана, маяки.
+        private Transform elevatorCab;
+        private float elevatorTravelTop;
+        private Transform cranePivot;
+        private readonly List<Beacon> beacons = new List<Beacon>();
+        private float animTime;
+
+        private sealed class Beacon
+        {
+            public Material Material;
+            public float Phase;
+            public Color BaseColor;
+        }
+
         private static Mesh unitBoxMesh;
 
         private static Mesh UnitBox =>
@@ -69,6 +83,47 @@ namespace OrbitalSimulator.Core
         {
             if (root == null || orbitalGame == null || orbitalGame.OriginController == null) return;
             root.transform.position = orbitalGame.OriginController.WorldToLocalFloat(polePhysics);
+            animTime += Time.deltaTime;
+
+            if (elevatorCab != null)
+            {
+                float k = 0.5f + 0.5f * Mathf.Sin(animTime * 0.30f);
+                float smooth = k * k * (3f - 2f * k);
+                elevatorCab.localPosition = new Vector3(
+                    -2.4f, Mathf.Lerp(2.2f, elevatorTravelTop, smooth), 0f);
+            }
+            if (cranePivot != null)
+            {
+                cranePivot.rotation = Quaternion.Euler(
+                    0f, 0f, Mathf.Sin(animTime * 0.45f) * 4f);
+            }
+            for (int i = 0; i < beacons.Count; i++)
+            {
+                Beacon beacon = beacons[i];
+                float blink = BlinkWave(animTime * 0.7f + beacon.Phase);
+                beacon.Material.SetColor("_EmissionColor", beacon.BaseColor * (blink * 6f));
+                beacon.Material.color = beacon.BaseColor * (0.22f + blink * 0.78f);
+            }
+        }
+
+        // Двойная вспышка-строб на периоде 1/0.7 с.
+        private static float BlinkWave(float phase)
+        {
+            float p = phase - Mathf.Floor(phase);
+            if (p < 0.06f) return 1f;
+            return p > 0.13f && p < 0.19f ? 1f : 0f;
+        }
+
+        private void AddBeacon(Transform parent, Vector3 localPosition, Color color, float phase)
+        {
+            var material = new Material(Shader.Find("Standard")) { name = "ROS_Beacon" };
+            material.EnableKeyword("_EMISSION");
+            material.color = color * 0.25f;
+            material.SetColor("_EmissionColor", color * 0.4f);
+            AddMeshMesh(parent, "Beacon",
+                MeshBuilders.Lathe("Beacon", MeshBuilders.CapsuleProfile(0.13f, 0.26f), 10),
+                material, localPosition, Quaternion.identity);
+            beacons.Add(new Beacon { Material = material, Phase = phase, BaseColor = color });
         }
 
         private static float GroundY(double x, double z)
@@ -142,22 +197,30 @@ namespace OrbitalSimulator.Core
             // Шахта лифта с остеклённой кабиной наверху.
             AddBox(tower.transform, "ElevatorShaft", new Vector3(1.5f, top, 2.2f),
                 whitePaintMat, new Vector3(-2.4f, top * 0.5f, 0f), Quaternion.identity, 0.1f);
-            AddBox(tower.transform, "ElevatorCab", new Vector3(1.7f, 2.4f, 2.4f),
-                glassMat, new Vector3(-2.4f, top - 1.4f, 0f), Quaternion.identity, 0.1f);
+            elevatorTravelTop = top - 1.4f;
+            elevatorCab = AddBox(tower.transform, "ElevatorCab", new Vector3(1.7f, 2.4f, 2.4f),
+                glassMat, new Vector3(-2.4f, elevatorTravelTop, 0f), Quaternion.identity, 0.1f).transform;
 
             // Кран над башней.
             AddBeam(tower.transform, new Vector3(0f, top, 0f), new Vector3(0f, top + 3f, 0f), 0.25f, greyPaintMat);
             AddBeam(tower.transform, new Vector3(-6.5f, top + 2.2f, 0f), new Vector3(0f, top + 2.2f, 0f), 0.18f, greyPaintMat);
             AddBeam(tower.transform, new Vector3(-6.5f, top + 2.2f, 0f), new Vector3(0f, top + 3f, 0f), 0.1f, darkMetalMat);
+            AddBeacon(tower.transform, new Vector3(0f, top + 3.22f, 0f),
+                new Color(1f, 0.98f, 0.92f), 0.55f);
+            // Трос с крюком на пивоте в точке схода стрелы: Ф9 качает
+            // пивот вокруг Z, трос и крюк остаются жёстко связаны.
+            cranePivot = new GameObject("CraneTrolley").transform;
+            cranePivot.transform.SetParent(tower.transform, false);
+            cranePivot.transform.localPosition = new Vector3(-6.5f, top + 2.2f, 0f);
             var cable = MeshBuilders.Tube("CraneCable",
                 new List<Vector3>
                 {
-                    new Vector3(-6.5f, top + 2.2f, 0f),
-                    new Vector3(-6.5f, top - 3f, 0f),
+                    Vector3.zero,
+                    new Vector3(0f, -5.2f, 0f),
                 }, 0.035f, 6, 1f);
-            AddMeshMesh(tower.transform, "CraneCable", cable, darkMetalMat, Vector3.zero, Quaternion.identity);
-            AddBox(tower.transform, "CraneHook", new Vector3(0.55f, 0.7f, 0.55f),
-                orangeMat, new Vector3(-6.5f, top - 3.4f, 0f), Quaternion.identity, 0.06f);
+            AddMeshMesh(cranePivot.transform, "CraneCable", cable, darkMetalMat, Vector3.zero, Quaternion.identity);
+            AddBox(cranePivot.transform, "CraneHook", new Vector3(0.55f, 0.7f, 0.55f),
+                orangeMat, new Vector3(0f, -5.6f, 0f), Quaternion.identity, 0.06f);
 
             // Рукав экипажа к командному модулю (высота окна КМ).
             const float armY = 19.3f;
@@ -225,6 +288,8 @@ namespace OrbitalSimulator.Core
                 var tip = MeshBuilders.Lathe("MastTip", tipProfile, 10, 1f);
                 AddMeshMesh(mast.transform, "MastTip", tip, orangeMat,
                     new Vector3(0f, 30.2f, 0f), Quaternion.identity);
+                AddBeacon(mast.transform, new Vector3(0f, 30.62f, 0f),
+                    new Color(1f, 0.12f, 0.08f), i * 0.27f);
                 AddBox(mast.transform, "MastBase", new Vector3(1.4f, 1.0f, 1.4f),
                     concreteMat, new Vector3(0f, 0.5f, 0f), Quaternion.identity, 0.1f);
                 tops[i] = new Vector3(x, gy + 30.2f, z);
