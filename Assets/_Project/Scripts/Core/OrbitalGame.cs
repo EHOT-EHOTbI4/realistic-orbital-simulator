@@ -39,6 +39,11 @@ namespace OrbitalSimulator.Core
 
         private void Awake()
         {
+            // Базовое заполнение теневых сторон до полноценного этапа
+            // освещения (Ф5): без ambient борт, обращённый от солнца,
+            // уходит в чистый чёрный.
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.32f, 0.36f, 0.44f);
             EnsureInitialized();
         }
 

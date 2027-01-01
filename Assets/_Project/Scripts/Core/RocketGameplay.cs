@@ -906,7 +906,7 @@ namespace OrbitalSimulator.Core
             var light = lightObject.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(1f, 0.55f, 0.18f);
-            light.range = 22f;
+            light.range = 14f;
             light.intensity = 0f;
 
             flameRoot.SetActive(false);
@@ -1013,7 +1013,7 @@ namespace OrbitalSimulator.Core
                         (0.30f + 0.85f * level) * flicker,
                         width);
                 }
-                if (plume.Light != null) plume.Light.intensity = burning ? level * 6f : 0f;
+                if (plume.Light != null) plume.Light.intensity = burning ? level * 3f : 0f;
             }
             if (trajectoryRenderer != null)
             {

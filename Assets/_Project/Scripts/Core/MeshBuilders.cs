@@ -12,8 +12,8 @@ namespace OrbitalSimulator.Core
     /// заданному меридиональному профилю с аналитическими нормалями и
     /// UV с постоянной плотностью (метры на тайл), а коробки —
     /// скруглёнными сечениями с фасками по торцам. Намотка треугольников
-    /// согласована с правилом Unity (front = CW снаружи): для lathe
-    /// `(a,b,c) / (b,d,c)` при θ: x=r·cosθ, z=r·sinθ и кольцах снизу вверх;
+    /// согласована с правилом Unity (front = CCW снаружи): для lathe
+    /// `(a,c,b) / (b,c,d)` при θ: x=r·cosθ, z=r·sinθ и кольцах снизу вверх;
     /// для замкнутых тел намотка дополнительно проверяется по объёму.
     /// </summary>
     public static class MeshBuilders
@@ -99,8 +99,8 @@ namespace OrbitalSimulator.Core
                     int b = a + 1;
                     int c = a + cols;
                     int d = c + 1;
-                    triangles.Add(a); triangles.Add(b); triangles.Add(c);
-                    triangles.Add(b); triangles.Add(d); triangles.Add(c);
+                    triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                    triangles.Add(b); triangles.Add(c); triangles.Add(d);
                 }
             }
 
@@ -355,8 +355,9 @@ namespace OrbitalSimulator.Core
         }
 
         /// <summary>
-        /// Проверка знака объёма: в Unity front-грани — CW снаружи, поэтому
-        /// у корректно ориентированного замкнутого меша объём отрицателен.
+        /// Проверка знака объёма: front-грани Unity — CCW снаружи
+        /// (проверено по скриншоту: обратная намотка отдаёт near-стенки
+        /// под culling), поэтому у корректного меша объём положителен.
         /// </summary>
         private static void EnsureOutward(Mesh mesh)
         {
@@ -370,7 +371,7 @@ namespace OrbitalSimulator.Core
                 Vector3 c = verts[tris[i + 2]];
                 volume6 += Vector3.Dot(a, Vector3.Cross(b, c));
             }
-            if (volume6 <= 0.0) return;
+            if (volume6 >= 0.0) return;
             for (int i = 0; i < tris.Length; i += 3)
             {
                 int tmp = tris[i + 1];
