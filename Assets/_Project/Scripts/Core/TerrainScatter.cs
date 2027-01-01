@@ -126,7 +126,7 @@ namespace OrbitalSimulator.Core
             }
 
             var holder = new GameObject("TerrainDetail");
-            holder.transform.SetParent(parent, false);
+            holder.transform.SetParent(parent.transform, false);
             var mesh = new Mesh
             {
                 name = "TerrainDetailMesh",
@@ -200,7 +200,7 @@ namespace OrbitalSimulator.Core
             }
 
             var holder = new GameObject("TerrainRocks");
-            holder.transform.SetParent(parent, false);
+            holder.transform.SetParent(parent.transform, false);
             var mesh = new Mesh
             {
                 name = "TerrainRocksMesh",
@@ -337,7 +337,7 @@ namespace OrbitalSimulator.Core
             }
 
             var holder = new GameObject("TerrainGrass");
-            holder.transform.SetParent(parent, false);
+            holder.transform.SetParent(parent.transform, false);
             var mesh = new Mesh
             {
                 name = "TerrainGrassMesh",
