@@ -112,7 +112,8 @@ namespace OrbitalSimulator.Core
                 if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", scalar.y);
             }
 
-            Debug.Log($"[MatLib] {material.name}: shader={shader != null ? shader.name : "null"} " +
+            string shaderName = shader != null ? shader.name : "null";
+            Debug.Log($"[MatLib] {material.name}: shader={shaderName} " +
                       $"albedo={albedo != null} normal={normalApplied} gloss={glossApplied}");
             material.name = "ROS_" + kind + keySuffix;
 
