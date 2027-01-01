@@ -521,7 +521,8 @@ namespace OrbitalSimulator.Core
             for (int i = vessel.childCount - 1; i >= 0; i--)
                 Destroy(vessel.GetChild(i).gameObject);
 
-            BuildAssemblyVisuals(assembly, vessel);
+            enginePlumes.Clear();
+            BuildAssemblyVisuals(assembly, vessel, true);
         }
 
         private void CreateSeparatedStageVisual(SeparatedStage stage)
@@ -529,7 +530,7 @@ namespace OrbitalSimulator.Core
             if (stage == null) return;
             var host = new GameObject("Separated Stage " + stage.Name);
             host.transform.SetParent(transform, false);
-            BuildAssemblyVisuals(stage.Assembly, host.transform);
+            BuildAssemblyVisuals(stage.Assembly, host.transform, false);
             separatedStageVisuals.Add(host.transform);
             SynchronizeSeparatedStageVisuals();
         }
@@ -560,30 +561,33 @@ namespace OrbitalSimulator.Core
             }
         }
 
-        private static void BuildAssemblyVisuals(RocketAssembly source, Transform parent)
+        private readonly List<EnginePlume> enginePlumes = new List<EnginePlume>();
+
+        private void BuildAssemblyVisuals(RocketAssembly source, Transform parent, bool mainVessel)
         {
             foreach (RocketPart part in source.Parts)
             {
-                PrimitiveType primitive = PrimitiveForPart(part);
-                GameObject partObject = GameObject.CreatePrimitive(primitive);
-                partObject.name = "Part_" + part.Name;
+                var partObject = new GameObject("Part_" + part.Name);
 
                 Transform partTransform = partObject.transform;
                 partTransform.SetParent(parent, false);
                 // Локальные оси корпуса совпадают с локальными осями Unity-объекта:
-                // X — вправо, Y — к носу, Z — «вверх» корпуса.
+                // X — вправо, Y — к носу, Z — «вверх» корпуса. Меши деталей
+                // строятся в истинном размере (профили по SizeMeters), поэтому
+                // рут-трансформ сборки остаётся единичным.
                 partTransform.localPosition = new Vector3(
                     (float)part.PositionLocal.X,
                     (float)part.PositionLocal.Y,
                     (float)part.PositionLocal.Z);
                 partTransform.localRotation = Quaternion.identity;
-                partTransform.localScale = ScaleForPart(part, primitive);
+                partTransform.localScale = Vector3.one;
 
-                Collider collider = partObject.GetComponent<Collider>();
-                if (collider != null) collider.enabled = false;
+                var filter = partObject.AddComponent<MeshFilter>();
+                filter.sharedMesh = PartMesh(part);
+                var renderer = partObject.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = PartMaterial(part);
 
-                Renderer renderer = partObject.GetComponent<Renderer>();
-                if (renderer != null) renderer.sharedMaterial = PartMaterial(part);
+                AddPartDetails(partObject, part, mainVessel);
             }
         }
 
@@ -597,7 +601,11 @@ namespace OrbitalSimulator.Core
                 case RocketPartType.LiquidEngine:
                 case RocketPartType.SolidBoosters:
                     return MaterialLibrary.GetTinted(
-                        MaterialKind.DarkMetal, Color.white, 2f, part.Type.ToString());
+                        MaterialKind.HeatMetal, Color.white, 1f, part.Type.ToString());
+                case RocketPartType.RcsThruster:
+                case RocketPartType.ReactionWheel:
+                    return MaterialLibrary.GetTinted(
+                        MaterialKind.DarkMetal, Color.white, 1f, part.Type.ToString());
                 case RocketPartType.Decoupler:
                 case RocketPartType.Payload:
                     return MaterialLibrary.GetTinted(
@@ -661,38 +669,291 @@ namespace OrbitalSimulator.Core
             }
         }
 
-        private static PrimitiveType PrimitiveForPart(RocketPart part)
+        // Профильный меш детали по её размеру: баки — эллиптические крышки,
+        // двигатели — колокол сопла, КМ — корпус с конической верхней частью,
+        // оборудование — скошеные коробки. Геометрия строится в истинном
+        // размере детали (SizeMeters), рут сборки остаётся единичным.
+        private static Mesh PartMesh(RocketPart part)
         {
+            float sx = Mathf.Max(0.01f, (float)part.SizeMeters.X);
+            float sy = Mathf.Max(0.01f, (float)part.SizeMeters.Y);
+            float sz = Mathf.Max(0.01f, (float)part.SizeMeters.Z);
+            float radius = Mathf.Max(sx, sz) * 0.5f;
+
             switch (part.Type)
             {
+                case RocketPartType.FuelTank:
+                    float cap = Math.Min(radius * 0.55f, sy * 0.28f);
+                    return MeshBuilders.Lathe("Tank_" + part.Name,
+                        MeshBuilders.TankProfile(radius, sy, cap), 40, 2f);
                 case RocketPartType.LiquidEngine:
                 case RocketPartType.SolidBoosters:
-                    // Примитива-конуса в Unity нет; сопло — цилиндр по размеру
-                    // детали (уже бака и короче), что читается как секция двигателя.
-                    return PrimitiveType.Cylinder;
+                    return MeshBuilders.Lathe("Engine_" + part.Name,
+                        EngineBellProfile(radius, sy), 36, 1f);
                 case RocketPartType.CommandModule:
-                    return PrimitiveType.Capsule;
+                    return MeshBuilders.Lathe("CM_" + part.Name,
+                        CommandModuleProfile(radius, sy), 40, 2f);
+                case RocketPartType.Payload:
+                    return MeshBuilders.BeveledBox("Payload_" + part.Name,
+                        new Vector3(sx, sy, sz), 0.12f, 3, 2f);
                 case RocketPartType.RcsThruster:
                 case RocketPartType.ReactionWheel:
-                case RocketPartType.Payload:
-                    return PrimitiveType.Cube;
+                    return MeshBuilders.BeveledBox("Equip_" + part.Name,
+                        new Vector3(sx, sy, sz), 0.08f, 3, 1f);
                 default:
-                    return PrimitiveType.Cylinder;
+                    return MeshBuilders.Lathe("Cyl_" + part.Name,
+                        MeshBuilders.CylinderProfile(radius, sy), 32, 2f);
             }
         }
 
-        private static Vector3 ScaleForPart(RocketPart part, PrimitiveType primitive)
+        private static List<Vector2> EngineBellProfile(float radius, float height)
         {
-            DoubleVector3 size = part.SizeMeters;
-            // Цилиндр и капсула в Unity имеют высоту 2 и диаметр 1.
-            float heightScale = primitive == PrimitiveType.Cylinder ||
-                                primitive == PrimitiveType.Capsule
-                ? 0.5f
-                : 1.0f;
-            return new Vector3(
-                Mathf.Max(0.01f, (float)size.X),
-                Mathf.Max(0.01f, (float)size.Y * heightScale),
-                Mathf.Max(0.01f, (float)size.Z));
+            float half = height * 0.5f;
+            return new List<Vector2>
+            {
+                new Vector2(0f, -half),
+                new Vector2(radius * 0.88f, -half),
+                new Vector2(radius * 0.97f, -half + height * 0.08f),
+                new Vector2(radius * 0.62f, -height * 0.15f),
+                new Vector2(radius * 0.50f, height * 0.15f),
+                new Vector2(radius * 0.55f, half),
+                new Vector2(0f, half),
+            };
+        }
+
+        private static List<Vector2> CommandModuleProfile(float radius, float height)
+        {
+            float half = height * 0.5f;
+            return new List<Vector2>
+            {
+                new Vector2(0f, -half),
+                new Vector2(radius * 0.90f, -half + 0.03f),
+                new Vector2(radius, -half + Math.Min(0.35f, height * 0.18f)),
+                new Vector2(radius, height * 0.08f),
+                new Vector2(radius * 0.78f, height * 0.32f),
+                new Vector2(radius * 0.44f, height * 0.45f),
+                new Vector2(radius * 0.30f, half - 0.06f),
+                new Vector2(0f, half),
+            };
+        }
+
+        // Мелкие узлы поверх основного меша детали: стыковочные кольца,
+        // трубопроводы, иллюминаторы, сопла РДУ и факел двигателя.
+        // Всё — дочерние меши в локальной системе детали (Y — к носу).
+        private void AddPartDetails(GameObject partObject, RocketPart part, bool mainVessel)
+        {
+            Transform root = partObject.transform;
+            float sx = (float)part.SizeMeters.X;
+            float sy = (float)part.SizeMeters.Y;
+            float sz = (float)part.SizeMeters.Z;
+            float radius = Mathf.Max(sx, sz) * 0.5f;
+            float half = sy * 0.5f;
+
+            switch (part.Type)
+            {
+                case RocketPartType.FuelTank:
+                    AddBand(root, radius * 1.012f, sy * 0.30f, 0.10f,
+                        MaterialLibrary.Get(MaterialKind.PaintedGrey));
+                    AddBand(root, radius * 1.012f, -sy * 0.30f, 0.10f,
+                        MaterialLibrary.Get(MaterialKind.PaintedGrey));
+                    float pipeX = radius + 0.07f;
+                    var pipeMesh = MeshBuilders.Tube("TankPipe_" + part.Name,
+                        new List<Vector3>
+                        {
+                            new Vector3(pipeX, -half + 0.25f, radius * 0.35f),
+                            new Vector3(pipeX, half - 0.25f, radius * 0.35f),
+                        }, 0.05f, 10, 1f);
+                    AddChildMesh(root, "TankPipe", pipeMesh,
+                        MaterialLibrary.Get(MaterialKind.DarkMetal),
+                        Vector3.zero, Quaternion.identity);
+                    break;
+                case RocketPartType.LiquidEngine:
+                case RocketPartType.SolidBoosters:
+                    AddEnginePlume(root, part, radius, half, mainVessel);
+                    break;
+                case RocketPartType.CommandModule:
+                    AddBand(root, radius * 0.92f, sy * 0.22f, 0.30f,
+                        MaterialLibrary.Get(MaterialKind.GlassDark));
+                    AddBand(root, radius * 1.01f, -sy * 0.05f, 0.22f,
+                        MaterialLibrary.Get(MaterialKind.SignalOrange));
+                    AddBand(root, radius * 1.005f, -half + 0.16f, 0.30f,
+                        MaterialLibrary.Get(MaterialKind.HeatMetal));
+                    var probeMesh = MeshBuilders.Lathe("DockProbe",
+                        MeshBuilders.CylinderProfile(0.16f, 0.35f), 16, 1f);
+                    AddChildMesh(root, "DockProbe", probeMesh,
+                        MaterialLibrary.Get(MaterialKind.DarkMetal),
+                        new Vector3(0f, half + 0.12f, 0f), Quaternion.identity);
+                    AddRcsBlocks(root, radius, sy * 0.30f);
+                    break;
+                case RocketPartType.Decoupler:
+                    AddBand(root, radius * 1.015f, 0f, sy * 0.45f,
+                        MaterialLibrary.Get(MaterialKind.SignalOrange));
+                    break;
+                case RocketPartType.Payload:
+                    var panelMesh = MeshBuilders.BeveledBox("Panel",
+                        new Vector3(0.07f, sy * 0.82f, sz * 0.72f), 0.03f, 2, 2f);
+                    Material panelMaterial = MaterialLibrary.Get(MaterialKind.GlassDark);
+                    AddChildMesh(root, "PanelL", panelMesh, panelMaterial,
+                        new Vector3(-(sx * 0.5f + 0.06f), 0f, 0f), Quaternion.identity);
+                    AddChildMesh(root, "PanelR", panelMesh, panelMaterial,
+                        new Vector3(sx * 0.5f + 0.06f, 0f, 0f), Quaternion.identity);
+                    break;
+                case RocketPartType.RcsThruster:
+                    AddRcsNozzles(root, sx, sz);
+                    break;
+                case RocketPartType.ReactionWheel:
+                    var wheelMesh = MeshBuilders.Lathe("WheelTop",
+                        MeshBuilders.CylinderProfile(Math.Min(sx, sz) * 0.32f, 0.18f), 20, 1f);
+                    AddChildMesh(root, "WheelTop", wheelMesh,
+                        MaterialLibrary.Get(MaterialKind.SignalOrange),
+                        new Vector3(0f, half + 0.06f, 0f), Quaternion.identity);
+                    break;
+            }
+        }
+
+        private static void AddBand(Transform parent, float radius, float y, float height, Material material)
+        {
+            Mesh mesh = MeshBuilders.Lathe("Band",
+                MeshBuilders.CylinderProfile(radius, height), 32, 2f);
+            AddChildMesh(parent, "Band", mesh, material,
+                new Vector3(0f, y, 0f), Quaternion.identity);
+        }
+
+        private static MeshRenderer AddChildMesh(Transform parent, string name, Mesh mesh,
+            Material material, Vector3 position, Quaternion rotation)
+        {
+            var child = new GameObject(name);
+            child.transform.SetParent(parent, false);
+            child.transform.localPosition = position;
+            child.transform.localRotation = rotation;
+            child.transform.localScale = Vector3.one;
+            var filter = child.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            var renderer = child.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            return renderer;
+        }
+
+        private static void AddRcsBlocks(Transform root, float radius, float y)
+        {
+            var podMesh = MeshBuilders.BeveledBox("RcsPod",
+                new Vector3(0.34f, 0.30f, 0.34f), 0.06f, 2, 1f);
+            Material material = MaterialLibrary.Get(MaterialKind.HeatMetal);
+            float offset = radius * 0.80f;
+            AddChildMesh(root, "RcsPod", podMesh, material,
+                new Vector3(offset, y, 0f), Quaternion.identity);
+            AddChildMesh(root, "RcsPod", podMesh, material,
+                new Vector3(-offset, y, 0f), Quaternion.identity);
+            AddChildMesh(root, "RcsPod", podMesh, material,
+                new Vector3(0f, y, offset), Quaternion.identity);
+            AddChildMesh(root, "RcsPod", podMesh, material,
+                new Vector3(0f, y, -offset), Quaternion.identity);
+        }
+
+        private static void AddRcsNozzles(Transform root, float sx, float sz)
+        {
+            var nozzleMesh = MeshBuilders.Lathe("RcsNozzle",
+                MeshBuilders.CylinderProfile(0.07f, 0.22f), 12, 1f);
+            Material material = MaterialLibrary.Get(MaterialKind.HeatMetal);
+            float hx = sx * 0.5f;
+            float hz = sz * 0.5f;
+            var rotZ = Quaternion.Euler(0f, 0f, 90f);
+            var rotX = Quaternion.Euler(90f, 0f, 0f);
+            AddChildMesh(root, "RcsNozzle", nozzleMesh, material,
+                new Vector3(hx + 0.08f, 0f, 0f), rotZ);
+            AddChildMesh(root, "RcsNozzle", nozzleMesh, material,
+                new Vector3(-hx - 0.08f, 0f, 0f), rotZ);
+            AddChildMesh(root, "RcsNozzle", nozzleMesh, material,
+                new Vector3(0f, 0f, hz + 0.08f), rotX);
+            AddChildMesh(root, "RcsNozzle", nozzleMesh, material,
+                new Vector3(0f, 0f, -hz - 0.08f), rotX);
+        }
+
+        // Факел двигателя: внешний аддитивно-светящийся конус + яркое ядро
+        // + точечный свет на освещаемые поверхности. Управляется из
+        // SyncVisuals по тяге главного корабля.
+        private void AddEnginePlume(Transform root, RocketPart part, float radius, float half, bool mainVessel)
+        {
+            bool solid = part.Type == RocketPartType.SolidBoosters;
+            float nozzleRadius = radius * 0.88f;
+            float flameLength = solid ? half * 4.4f : half * 5.2f;
+
+            var flameRoot = new GameObject("EngineFlame");
+            flameRoot.transform.SetParent(root, false);
+            flameRoot.transform.localPosition = new Vector3(0f, -half + 0.02f, 0f);
+            flameRoot.transform.localRotation = Quaternion.identity;
+            flameRoot.transform.localScale = Vector3.one;
+
+            var profile = new List<Vector2>
+            {
+                new Vector2(0f, -flameLength),
+                new Vector2(nozzleRadius * 0.45f, -flameLength * 0.62f),
+                new Vector2(nozzleRadius * 0.82f, -flameLength * 0.30f),
+                new Vector2(nozzleRadius, -0.10f),
+                new Vector2(nozzleRadius * 0.62f, 0f),
+                new Vector2(0f, 0.02f),
+            };
+            Mesh flameMesh = MeshBuilders.Lathe("Flame", profile, 24, 1f);
+            AddChildMesh(flameRoot.transform, "FlameOuter", flameMesh,
+                EngineFlameMaterial(false), Vector3.zero, Quaternion.identity);
+            var core = AddChildMesh(flameRoot.transform, "FlameCore", flameMesh,
+                EngineFlameMaterial(true), Vector3.zero, Quaternion.identity);
+            core.transform.localScale = new Vector3(0.45f, 0.55f, 0.45f);
+
+            var lightObject = new GameObject("EngineLight");
+            lightObject.transform.SetParent(flameRoot.transform, false);
+            lightObject.transform.localPosition = new Vector3(0f, -0.6f, 0f);
+            var light = lightObject.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = new Color(1f, 0.55f, 0.18f);
+            light.range = 14f;
+            light.intensity = 0f;
+
+            flameRoot.SetActive(false);
+            enginePlumes.Add(new EnginePlume
+            {
+                Root = flameRoot.transform,
+                Light = light,
+                MainVessel = mainVessel,
+            });
+        }
+
+        private static Material flameOuterMaterial;
+        private static Material flameCoreMaterial;
+
+        private static Material EngineFlameMaterial(bool core)
+        {
+            if (core && flameCoreMaterial != null) return flameCoreMaterial;
+            if (!core && flameOuterMaterial != null) return flameOuterMaterial;
+
+            var material = new Material(Shader.Find("Standard"));
+            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetInt("_ZWrite", 0);
+            material.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.EnableKeyword("_EMISSION");
+            material.renderQueue = 3000;
+            if (core)
+            {
+                material.color = new Color(1f, 0.85f, 0.45f, 0.85f);
+                material.SetColor("_EmissionColor", new Color(1f, 0.80f, 0.35f) * 3.0f);
+                flameCoreMaterial = material;
+            }
+            else
+            {
+                material.color = new Color(1f, 0.48f, 0.10f, 0.42f);
+                material.SetColor("_EmissionColor", new Color(1f, 0.42f, 0.08f) * 2.2f);
+                flameOuterMaterial = material;
+            }
+            return material;
+        }
+
+        private sealed class EnginePlume
+        {
+            public Transform Root;
+            public Light Light;
+            public bool MainVessel;
         }
 
         private void ConstrainToSurface()
@@ -729,6 +990,31 @@ namespace OrbitalSimulator.Core
                 }
             }
             SynchronizeSeparatedStageVisuals();
+            // Факелы двигателей главного корабля следуют за тягой; у
+            // отделённых ступеней факелы погашены.
+            float plumeThrottle = rocket != null && rocket.EngineOn ? (float)rocket.Throttle : 0f;
+            for (int i = enginePlumes.Count - 1; i >= 0; i--)
+            {
+                EnginePlume plume = enginePlumes[i];
+                if (plume == null || plume.Root == null)
+                {
+                    enginePlumes.RemoveAt(i);
+                    continue;
+                }
+                float level = plume.MainVessel ? plumeThrottle : 0f;
+                bool burning = level > 0.02f;
+                plume.Root.gameObject.SetActive(burning);
+                if (burning)
+                {
+                    float flicker = 0.94f + 0.10f * Mathf.Sin(Time.time * 37f + i * 1.7f);
+                    float width = 0.75f + 0.25f * level;
+                    plume.Root.localScale = new Vector3(
+                        width,
+                        (0.30f + 0.85f * level) * flicker,
+                        width);
+                }
+                if (plume.Light != null) plume.Light.intensity = burning ? level * 3f : 0f;
+            }
             if (trajectoryRenderer != null)
             {
                 trajectoryRenderer.Render(
