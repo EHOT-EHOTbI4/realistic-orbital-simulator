@@ -276,6 +276,88 @@ def build_textures(heights):
     return f32(img), f32(normal_img)
 
 
+def build_detail_texture(heights):
+    """Детальный оверлей центра участка: 2048² на 800×800 м (0.39 м/тексель).
+
+    Базовая карта на 4000 м даёт ~2 м/тексель и вблизи выглядит мягкой;
+    оверлей той же раскладки (дороги/бетон в тех же координатах) поверх
+    неё резко поднимает детализацию у площадки. Края растворяются
+    в альфе, поэтому шов с базовой картой не виден.
+    """
+    size = TEX
+    extent = 800.0
+    lin = np.linspace(-extent / 2, extent / 2, size).astype(np.float32)
+    xs, zs = np.meshgrid(lin, lin)
+    dist = np.sqrt(xs ** 2 + zs ** 2)
+
+    tone = fbm((24, 24), 5, (size, size), 505)
+    detail = fbm((160, 160), 4, (size, size), 606)
+    patch = fbm((7, 7), 4, (size, size), 909)
+    moss_a = np.array([0.30, 0.35, 0.19], dtype=np.float32)
+    moss_b = np.array([0.46, 0.43, 0.27], dtype=np.float32)
+    img = moss_a[None, None, :] * (1 - tone[..., None]) + moss_b[None, None, :] * tone[..., None]
+    img *= (0.88 + 0.24 * detail[..., None])
+    del tone
+
+    gravel = np.array([0.47, 0.44, 0.38], dtype=np.float32) * (0.84 + 0.30 * detail[..., None])
+    near = 1.0 - smoothstep(300.0, 520.0, dist)
+    img = img * (1 - near[..., None] * 0.9) + gravel * (near[..., None] * 0.9)
+    del near, gravel
+
+    # Тёмные земляные пятна и зерно на уровне текселя.
+    img *= (0.84 + 0.28 * patch[..., None])
+    del patch, detail
+    rng = np.random.default_rng(4242)
+    img *= (0.93 + 0.14 * rng.random((size, size), dtype=np.float32)[..., None])
+
+    asphalt = np.array([0.13, 0.13, 0.135], dtype=np.float32)
+    for (ax, az), (bx, bz), width in ROADS:
+        d, t = segment_distance(xs, zs, ax, az, bx, bz)
+        road = 1.0 - smoothstep(width * 0.5, width * 0.62, d)
+        img = img * (1 - road[..., None]) + asphalt[None, None, :] * road[..., None]
+        track = np.clip(1.0 - np.abs(d - width * 0.24) / 0.4, 0.0, 1.0) * road * 0.35
+        img *= (1.0 - track[..., None])
+        edge = np.clip(1.0 - np.abs(d - width * 0.45) / 0.3, 0.0, 1.0) * 0.7
+        img = img * (1 - edge[..., None]) + np.float32(0.75) * edge[..., None]
+        dash = (np.sin(t * 900.0) > 0.2) & (d < 0.25)
+        img[dash] = img[dash] * 0.2 + np.array([0.85, 0.75, 0.2], dtype=np.float32) * 0.8
+        del d, t, road, track, edge, dash
+
+    # Бетон площадки и VAB со швами плит: вблизи читаются как геометрия.
+    concrete = np.array([0.60, 0.60, 0.585], dtype=np.float32)
+    joint = np.zeros((size, size), dtype=np.float32)
+    ring_line = np.clip(1.0 - np.abs(np.mod(dist, 5.0) - 2.5) / 0.18, 0.0, 1.0)
+    ang = (np.arctan2(zs, xs) / (2.0 * np.pi)) % 1.0
+    spoke_line = np.clip(1.0 - np.abs(np.mod(ang * 24.0, 1.0) - 0.5) / 0.06, 0.0, 1.0)
+    joint = np.maximum(joint, np.maximum(ring_line, spoke_line) * 0.45)
+    apron = 1.0 - smoothstep(28.0, 30.0, dist)
+    conc = concrete[None, None, :] * (1.0 - joint[..., None])
+    img = img * (1 - apron[..., None]) + conc * apron[..., None]
+    del apron, conc, ring_line, spoke_line, ang
+
+    grid_x = np.clip(1.0 - np.abs(np.mod(xs + 150.0, 8.0) - 4.0) / 0.25, 0.0, 1.0)
+    grid_z = np.clip(1.0 - np.abs(np.mod(zs - 120.0, 8.0) - 4.0) / 0.25, 0.0, 1.0)
+    vab_rect = ((np.abs(xs + 150.0) < 52.0) & (np.abs(zs - 120.0) < 38.0)).astype(np.float32)
+    vab_conc = concrete[None, None, :] * (1.0 - np.maximum(grid_x, grid_z)[..., None] * 0.4)
+    img = img * (1 - vab_rect[..., None]) + vab_conc * vab_rect[..., None]
+    del vab_rect, vab_conc, grid_x, grid_z, joint, concrete
+
+    ring = np.clip(1.0 - np.abs(dist - 21.0) / 0.4, 0.0, 1.0)
+    img = img * (1 - ring[..., None]) + np.array([0.85, 0.65, 0.12], dtype=np.float32)[None, None, :] * ring[..., None]
+    del ring, dist, xs, zs
+
+    # Альфа: полная внутри, растворение у краёв квадрата.
+    edge = extent / 2 - np.maximum(np.abs(lin[:, None]), np.abs(lin[None, :]))
+    alpha = np.clip(edge / 90.0, 0.0, 1.0)
+    alpha = alpha * alpha * (3.0 - 2.0 * alpha)
+    rgba = np.concatenate([img, f32(alpha)[..., None]], axis=-1)
+    return f32(np.clip(rgba, 0.0, 1.0))
+
+
+def save_rgba(array, path):
+    Image.fromarray(np.clip(array * 255.0, 0, 255).astype(np.uint8), "RGBA").save(path, optimize=True)
+
+
 def save_rgb(array, path):
     Image.fromarray(np.clip(array * 255.0, 0, 255).astype(np.uint8), "RGB").save(path, optimize=True)
 
@@ -294,6 +376,11 @@ def main():
     save_rgb(albedo, TEX_DIR / "terrain_albedo.png")
     save_rgb(normals * 0.5 + 0.5, TEX_DIR / "terrain_normal.png")
     print("terrain_albedo.png / terrain_normal.png:", TEX)
+    del albedo, normals
+
+    detail = build_detail_texture(heights)
+    save_rgba(detail, TEX_DIR / "terrain_detail.png")
+    print("terrain_detail.png (800 m overlay):", detail.shape)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ namespace OrbitalSimulator.Core
         private FlightEnvironment environment;
         private PlanetVisuals planetVisuals;
         private TerrainView terrainView;
+        private TerrainScatter terrainScatter;
         private bool initialized;
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
@@ -261,11 +262,31 @@ namespace OrbitalSimulator.Core
             InitializeVehicle();
             EnsurePlanetVisuals();
             EnsureTerrainView();
+            EnsureTerrainScatter();
             EnsureAstronaut();
             if (trajectoryRenderer == null)
                 trajectoryRenderer = GetComponentInChildren<TrajectoryRenderer>(true);
             initialized = true;
             SyncVisuals();
+        }
+
+        private void EnsureTerrainScatter()
+        {
+            if (terrainScatter != null) return;
+
+            try
+            {
+                var scatterObject = new GameObject("TerrainScatterHost");
+                terrainScatter = scatterObject.AddComponent<TerrainScatter>();
+                terrainScatter.Initialize(environment, orbitalGame);
+            }
+            catch (Exception exception)
+            {
+                // Детализация ближнего плана не должна ломать игру.
+                Debug.LogWarning("RocketGameplay: terrain scatter failed, continuing without it: " +
+                                 exception.Message);
+                terrainScatter = null;
+            }
         }
 
         private void EnsureTerrainView()
