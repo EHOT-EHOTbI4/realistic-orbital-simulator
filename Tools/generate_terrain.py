@@ -4,6 +4,7 @@
 Единый источник данных для визуала и физики:
 - terrain_heightmap.bin — float32 LE, 513x513, row-major (z rows, x fastest),
   участок 4000x4000 м в локальных касательных координатах полюса +Y физики.
+  Живёт в StreamingAssets (сырой файл): .bin в Resources плеер не импортирует.
   Загружается TerrainModel (C#): меш террейна и физика контакта берут
   высоты отсюда, поэтому картинка и коллизии не расходятся.
 - terrain_albedo.png 2048² — биом (альпийская тундра), дороги и бетон
@@ -20,7 +21,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT / "Assets/_Project/Resources/Data"
+DATA_DIR = ROOT / "Assets/StreamingAssets/Data"
 TEX_DIR = ROOT / "Assets/_Project/Resources/Textures"
 
 GRID = 513            # узлов сетки высоты

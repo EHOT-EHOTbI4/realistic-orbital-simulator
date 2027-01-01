@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using UnityEngine;
 
 namespace OrbitalSimulator.Core
@@ -7,7 +8,7 @@ namespace OrbitalSimulator.Core
     /// Локальный рельеф стартового района у полюса +Y физики Земли.
     /// Единый источник данных визуала и физики: меш террейна
     /// (<see cref="TerrainView"/>) и контакт с поверхностью берут высоты
-    /// из одной карты <c>Resources/Data/terrain_heightmap</c>
+    /// из одной карты <c>StreamingAssets/Data/terrain_heightmap.bin</c>
     /// (513×513 float32, 4000×4000 м). Касательные координаты совпадают
     /// с инерциальными X/Z у полюса, высота откладывается вдоль +Y,
     /// поэтому поверхность в инерциальной точке (x, z) — это
@@ -20,6 +21,7 @@ namespace OrbitalSimulator.Core
         public const double HalfExtent = ExtentMeters * 0.5;
 
         private const double EarthRadiusMeters = 6_371_000.0;
+        private const string StreamingFileName = "terrain_heightmap.bin";
         private const string ResourcePath = "Data/terrain_heightmap";
 
         private static float[] heights;
@@ -27,16 +29,37 @@ namespace OrbitalSimulator.Core
 
         public static bool IsLoaded => heights != null;
 
-        /// <summary>Загружает карту из Resources один раз; при отсутствии — пусто.</summary>
+        /// <summary>
+        /// Загружает карту один раз. Основной путь — StreamingAssets
+        /// (сырой файл без импорта: .bin в Resources плеер не подхватывает,
+        /// проверено smoke-прогоном Этапа A). Fallback — Resources/TextAsset.
+        /// При отсутствии карты физика мягко работает по сфере планеты.
+        /// </summary>
         public static void EnsureLoaded()
         {
             if (loadAttempted) return;
             loadAttempted = true;
 
+            string streamingPath = Path.Combine(
+                Application.streamingAssetsPath, "Data", StreamingFileName);
+            try
+            {
+                if (File.Exists(streamingPath))
+                {
+                    LoadFromBytes(File.ReadAllBytes(streamingPath), GridSize);
+                    if (heights != null) return;
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"TerrainModel: streaming heightmap failed: {exception.Message}");
+            }
+
             TextAsset asset = Resources.Load<TextAsset>(ResourcePath);
             if (asset == null)
             {
-                Debug.LogWarning("TerrainModel: heightmap not found at Resources/" + ResourcePath);
+                Debug.LogWarning("TerrainModel: heightmap not found (StreamingAssets/Data/" +
+                                 StreamingFileName + ")");
                 return;
             }
 
