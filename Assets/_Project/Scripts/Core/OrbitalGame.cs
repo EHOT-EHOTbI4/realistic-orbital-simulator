@@ -58,6 +58,8 @@ namespace OrbitalSimulator.Core
 
             QualitySettings.shadowDistance = 600f;
             QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadows = ShadowQuality.AllShadows;
+            int configured = 0;
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (light.type != LightType.Directional) continue;
@@ -66,7 +68,11 @@ namespace OrbitalSimulator.Core
                 light.shadowBias = 0.02f;
                 light.shadowNormalBias = 0.06f;
                 light.shadowNearPlane = 0.2f;
+                configured++;
             }
+            Debug.Log($"[Lighting] directional lights configured: {configured}, " +
+                      $"shadowDistance={QualitySettings.shadowDistance}, " +
+                      $"quality={QualitySettings.shadows}");
         }
 
         private void Update()
