@@ -121,6 +121,7 @@ namespace OrbitalSimulator.Editor
 
             EnsureLaunchScene();
             EnsureSceneInBuildSettings();
+            EnsureShadowVariantSeed();
 
             string outputPath = Path.Combine(outputDirectory, executableName);
             Directory.CreateDirectory(outputDirectory);
@@ -198,6 +199,52 @@ namespace OrbitalSimulator.Editor
         /// very first CI build (before a scene was saved from the Editor)
         /// still produces a player. A hand-saved scene is never overwritten.
         /// </summary>
+        // Все материалы игры создаются в рантайме через Shader.Find("Standard").
+        // Сборщик при этом вырезает стриппингом вариант приёма теней
+        // (SHADOWS_SCREEN): в сцене нет ни одного материала Standard, а
+        // alwaysIncludedShaders сохраняет лишь базовый вариант — в плеере
+        // объекты не принимают тени. Seed-объект с материалом Standard
+        // в сцене заставляет сборщик включить теневые варианты; сам объект
+        // спрятан на 5 км под поверхностью (внутри планеты не виден).
+        private static void EnsureShadowVariantSeed()
+        {
+            const string seedName = "ShadowVariantSeed";
+            const string seedMaterialPath = "Assets/_Project/ShadowSeed.mat";
+
+            try
+            {
+                Scene scene = EditorSceneManager.OpenScene(LaunchScenePath, OpenSceneMode.Single);
+                foreach (GameObject rootObject in scene.GetRootGameObjects())
+                {
+                    if (rootObject.name == seedName) return;
+                }
+
+                Shader standard = Shader.Find("Standard");
+                if (standard == null) return;
+
+                Material material = AssetDatabase.LoadAssetAtPath<Material>(seedMaterialPath);
+                if (material == null)
+                {
+                    material = new Material(standard);
+                    AssetDatabase.CreateAsset(material, seedMaterialPath);
+                }
+
+                GameObject seed = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                seed.name = seedName;
+                seed.transform.position = new Vector3(0f, -5000f, 0f);
+                seed.GetComponent<MeshRenderer>().sharedMaterial = material;
+                SceneManager.MoveGameObjectToScene(seed, scene);
+
+                EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[BuildScript] Shadow variant seed added to launch scene.");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[BuildScript] Shadow variant seed failed: {exception.Message}");
+            }
+        }
+
         private static void EnsureLaunchScene()
         {
             if (File.Exists(LaunchScenePath))
