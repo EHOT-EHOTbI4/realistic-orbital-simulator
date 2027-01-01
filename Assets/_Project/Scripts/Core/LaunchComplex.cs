@@ -121,7 +121,7 @@ namespace OrbitalSimulator.Core
             material.color = color * 0.25f;
             material.SetColor("_EmissionColor", color * 0.4f);
             AddMeshMesh(parent, "Beacon",
-                MeshBuilders.Lathe("Beacon", MeshBuilders.CapsuleProfile(0.09f, 0.18f), 10),
+                MeshBuilders.Lathe("Beacon", MeshBuilders.CapsuleProfile(0.13f, 0.26f), 10),
                 material, localPosition, Quaternion.identity);
             beacons.Add(new Beacon { Material = material, Phase = phase, BaseColor = color });
         }

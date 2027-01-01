@@ -42,6 +42,7 @@ namespace OrbitalSimulator.Core
             public float StartScale;
             public float Grow;
             public float Drag;
+            public float Flatten = 1f;
         }
         [SerializeField] private TrajectoryRenderer trajectoryRenderer;
 
@@ -1296,7 +1297,7 @@ namespace OrbitalSimulator.Core
             material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             material.SetInt("_ZWrite", 0);
             material.EnableKeyword("_ALPHABLEND_ON");
-            material.color = new Color(0.74f, 0.72f, 0.68f, 0.38f);
+            material.color = new Color(0.68f, 0.62f, 0.52f, 0.30f);
             material.renderQueue = 3000;
             exhaustPuffMaterial = material;
             return material;
@@ -1329,6 +1330,7 @@ namespace OrbitalSimulator.Core
             puff.StartScale = 0.30f + level * 0.5f;
             puff.Grow = 2.6f;
             puff.Drag = 2.2f;
+            puff.Flatten = 1f;
             puff.Node.localScale = Vector3.one * puff.StartScale;
             puff.Node.gameObject.SetActive(true);
         }
@@ -1342,17 +1344,19 @@ namespace OrbitalSimulator.Core
             float drop = Mathf.Clamp(altitudeAboveSurface - 17f, 1.5f, 26f);
             Vector3 center = nozzleWorld - up * drop;
             float angle = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
-            float radius = UnityEngine.Random.Range(4f, 13f);
+            float radius = UnityEngine.Random.Range(3f, 9f);
             Vector3 radial = vesselVisual.right * Mathf.Cos(angle) +
                 vesselVisual.forward * Mathf.Sin(angle);
-            puff.Node.position = center + radial * radius + up * UnityEngine.Random.Range(0f, 1.2f);
+            puff.Node.position = center + radial * radius + up * UnityEngine.Random.Range(0f, 0.5f);
             puff.Velocity = radial * (3f + 5f * level) + up * 0.6f;
             puff.Age = 0f;
             puff.Life = UnityEngine.Random.Range(1.6f, 2.6f);
-            puff.StartScale = UnityEngine.Random.Range(0.8f, 1.3f);
+            puff.StartScale = UnityEngine.Random.Range(0.9f, 1.5f);
             puff.Grow = 3.0f;
             puff.Drag = 0.9f;
-            puff.Node.localScale = Vector3.one * puff.StartScale;
+            puff.Flatten = 0.5f;
+            puff.Node.localScale = new Vector3(
+                puff.StartScale, puff.StartScale * puff.Flatten, puff.StartScale);
             puff.Node.gameObject.SetActive(true);
         }
 
@@ -1372,7 +1376,8 @@ namespace OrbitalSimulator.Core
                 float k = puff.Age / puff.Life;
                 float scale = puff.StartScale * (1f + (puff.Grow - 1f) * k);
                 if (k > 0.8f) scale *= 1f - (k - 0.8f) / 0.2f;
-                puff.Node.localScale = Vector3.one * Mathf.Max(scale, 0.001f);
+                scale = Mathf.Max(scale, 0.001f);
+                puff.Node.localScale = new Vector3(scale, scale * puff.Flatten, scale);
             }
         }
 
