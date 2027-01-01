@@ -268,6 +268,20 @@ namespace OrbitalSimulator.Core
                         "_SunDirection",
                         new Vector4(sunDirection.x, sunDirection.y,
                             sunDirection.z, 0.0f));
+                    // Вверх из центра планеты на камеру: шейдер атмосферы
+                    // гасит «потолок» над камерой (голубая стена на орбите),
+                    // оставляя лимб светиться.
+                    Vector3 cameraUp = Vector3.up;
+                    Camera updateCamera = orbitalGame.FollowCamera;
+                    if (updateCamera != null && body.Root != null)
+                    {
+                        Vector3 delta = updateCamera.transform.position -
+                            body.Root.position;
+                        if (delta.sqrMagnitude > 1f) cameraUp = delta.normalized;
+                    }
+                    body.AtmosphereMaterial.SetVector(
+                        "_CameraUp",
+                        new Vector4(cameraUp.x, cameraUp.y, cameraUp.z, 0.0f));
                 }
             }
 
