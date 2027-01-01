@@ -521,7 +521,8 @@ namespace OrbitalSimulator.Core
             for (int i = vessel.childCount - 1; i >= 0; i--)
                 Destroy(vessel.GetChild(i).gameObject);
 
-            BuildAssemblyVisuals(assembly, vessel);
+            enginePlumes.Clear();
+            BuildAssemblyVisuals(assembly, vessel, true);
         }
 
         private void CreateSeparatedStageVisual(SeparatedStage stage)
@@ -529,7 +530,7 @@ namespace OrbitalSimulator.Core
             if (stage == null) return;
             var host = new GameObject("Separated Stage " + stage.Name);
             host.transform.SetParent(transform, false);
-            BuildAssemblyVisuals(stage.Assembly, host.transform);
+            BuildAssemblyVisuals(stage.Assembly, host.transform, false);
             separatedStageVisuals.Add(host.transform);
             SynchronizeSeparatedStageVisuals();
         }
@@ -560,9 +561,10 @@ namespace OrbitalSimulator.Core
             }
         }
 
-        private static void BuildAssemblyVisuals(RocketAssembly source, Transform parent)
+        private readonly List<EnginePlume> enginePlumes = new List<EnginePlume>();
+
+        private void BuildAssemblyVisuals(RocketAssembly source, Transform parent, bool mainVessel)
         {
-            enginePlumes.Clear();
             foreach (RocketPart part in source.Parts)
             {
                 var partObject = new GameObject("Part_" + part.Name);
@@ -892,14 +894,14 @@ namespace OrbitalSimulator.Core
                 new Vector2(0f, 0.02f),
             };
             Mesh flameMesh = MeshBuilders.Lathe("Flame", profile, 24, 1f);
-            AddChildMesh(flameRoot, "FlameOuter", flameMesh,
+            AddChildMesh(flameRoot.transform, "FlameOuter", flameMesh,
                 EngineFlameMaterial(false), Vector3.zero, Quaternion.identity);
-            var core = AddChildMesh(flameRoot, "FlameCore", flameMesh,
+            var core = AddChildMesh(flameRoot.transform, "FlameCore", flameMesh,
                 EngineFlameMaterial(true), Vector3.zero, Quaternion.identity);
             core.transform.localScale = new Vector3(0.45f, 0.55f, 0.45f);
 
             var lightObject = new GameObject("EngineLight");
-            lightObject.transform.SetParent(flameRoot, false);
+            lightObject.transform.SetParent(flameRoot.transform, false);
             lightObject.transform.localPosition = new Vector3(0f, -0.6f, 0f);
             var light = lightObject.AddComponent<Light>();
             light.type = LightType.Point;
@@ -910,7 +912,7 @@ namespace OrbitalSimulator.Core
             flameRoot.SetActive(false);
             enginePlumes.Add(new EnginePlume
             {
-                Root = flameRoot,
+                Root = flameRoot.transform,
                 Light = light,
                 MainVessel = mainVessel,
             });

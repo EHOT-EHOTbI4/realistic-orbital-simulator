@@ -127,7 +127,7 @@ namespace OrbitalSimulator.Core
             return points;
         }
 
-        /// <summary>Профиль капсулы: полусферические торцы.</summary>
+        /// <summary>Профиль капсулы: цилиндрический участок + полусферы.</summary>
         public static List<Vector2> CapsuleProfile(float radius, float length, int capSamples = 6)
         {
             float half = length * 0.5f;
@@ -135,12 +135,13 @@ namespace OrbitalSimulator.Core
             var points = new List<Vector2>();
             for (int i = 0; i <= capSamples; i++)
             {
-                float ang = (float)(-Math.PI * 0.5 + Math.PI * i / capSamples);
+                float ang = (float)(-Math.PI * 0.5 + 0.5 * Math.PI * i / capSamples);
                 points.Add(new Vector2(radius * Mathf.Cos(ang), -straight + radius * Mathf.Sin(ang)));
             }
+            if (straight > 0f) points.Add(new Vector2(radius, straight));
             for (int i = 1; i <= capSamples; i++)
             {
-                float ang = (float)(Math.PI * 0.5 * i / capSamples);
+                float ang = (float)(0.5 * Math.PI * i / capSamples);
                 points.Add(new Vector2(radius * Mathf.Cos(ang), straight + radius * Mathf.Sin(ang)));
             }
             return points;
