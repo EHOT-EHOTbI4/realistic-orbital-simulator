@@ -1291,9 +1291,9 @@ namespace OrbitalSimulator.Core
                 side = side.sqrMagnitude > 0.01f
                     ? side.normalized
                     : rocketTransform.right;
-                camera.transform.position = center - dir * (camDistance * 0.70f) +
-                    side * (camDistance * 0.45f) +
-                    rocketTransform.up * (camDistance * 0.25f);
+                camera.transform.position = center - dir * (camDistance * 0.55f) +
+                    side * (camDistance * 0.50f) +
+                    rocketTransform.up * (camDistance * 0.42f);
                 LookAt(camera, center, rocketTransform.up);
                 return;
             }
