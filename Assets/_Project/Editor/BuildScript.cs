@@ -78,8 +78,12 @@ namespace OrbitalSimulator.Editor
         // сериализованное свойство m_AlwaysIncludedShaders актива настроек.
         private static void EnsureStandardShaderIncluded()
         {
-            Shader standard = Shader.Find("Standard");
-            if (standard == null) return;
+            // Аудит Ф10: в рантайме Shader.Find используются не только
+            // Standard (все процедурные материалы), но и Sprites/Default
+            // (фолбэки MaterialLibrary/TerrainView/TrajectoryRenderer),
+            // Unlit/Texture и Unlit/Color (PlanetVisuals/RocketGameplay).
+            // Без Always Included стриппер билда может их выкинуть.
+            string[] shaderNames = { "Standard", "Sprites/Default", "Unlit/Texture", "Unlit/Color" };
 
             try
             {
@@ -91,21 +95,31 @@ namespace OrbitalSimulator.Editor
                 SerializedProperty shaders = serialized.FindProperty("m_AlwaysIncludedShaders");
                 if (shaders == null || !shaders.isArray) return;
 
-                for (int i = 0; i < shaders.arraySize; i++)
+                foreach (string shaderName in shaderNames)
                 {
-                    if (shaders.GetArrayElementAtIndex(i).objectReferenceValue == standard) return;
+                    Shader shader = Shader.Find(shaderName);
+                    if (shader == null) continue;
+                    bool present = false;
+                    for (int i = 0; i < shaders.arraySize; i++)
+                    {
+                        if (shaders.GetArrayElementAtIndex(i).objectReferenceValue == shader)
+                        {
+                            present = true;
+                            break;
+                        }
+                    }
+                    if (present) continue;
+                    int index = shaders.arraySize;
+                    shaders.InsertArrayElementAtIndex(index);
+                    shaders.GetArrayElementAtIndex(index).objectReferenceValue = shader;
                 }
-
-                int index = shaders.arraySize;
-                shaders.InsertArrayElementAtIndex(index);
-                shaders.GetArrayElementAtIndex(index).objectReferenceValue = standard;
                 serialized.ApplyModifiedProperties();
             }
             catch (Exception exception)
             {
                 // Не валим сборку: в рантайме есть fallback на Sprites/Default.
                 Debug.LogWarning(
-                    $"[BuildScript] Не удалось добавить Standard в Always Included Shaders: {exception.Message}");
+                    $"[BuildScript] Не удалось добавить шейдеры в Always Included Shaders: {exception.Message}");
             }
         }
 

@@ -31,6 +31,12 @@ namespace OrbitalSimulator.Core
         private DoubleVector3 polePhysics;
         private Random rng;
 
+        // Дистанционное отключение ближнего плана (Ф10): с высоты детали
+        // не видны, а слитые меши травы/камней всё равно тянутся в рендер.
+        private Renderer detailRenderer;
+        private Renderer rockRenderer;
+        private Renderer grassRenderer;
+
         public void Initialize(FlightEnvironment environment, OrbitalGame game)
         {
             orbitalGame = game;
@@ -56,6 +62,16 @@ namespace OrbitalSimulator.Core
         {
             if (root == null || orbitalGame == null || orbitalGame.OriginController == null) return;
             root.transform.position = orbitalGame.OriginController.WorldToLocalFloat(polePhysics);
+
+            Camera camera = orbitalGame.FollowCamera != null
+                ? orbitalGame.FollowCamera : Camera.main;
+            if (camera == null) return;
+            float distanceToPad = Vector3.Distance(
+                camera.transform.position, root.transform.position);
+            bool nearDetail = distanceToPad < 2500f;
+            if (detailRenderer != null) detailRenderer.enabled = nearDetail;
+            if (grassRenderer != null) grassRenderer.enabled = nearDetail;
+            if (rockRenderer != null) rockRenderer.enabled = distanceToPad < 6000f;
         }
 
         // ------------------------------------------------------------------
@@ -137,7 +153,8 @@ namespace OrbitalSimulator.Core
             };
             mesh.RecalculateBounds();
             holder.AddComponent<MeshFilter>().sharedMesh = mesh;
-            holder.AddComponent<MeshRenderer>().sharedMaterial = material;
+            detailRenderer = holder.AddComponent<MeshRenderer>();
+            detailRenderer.sharedMaterial = material;
         }
 
         // ------------------------------------------------------------------
@@ -212,7 +229,8 @@ namespace OrbitalSimulator.Core
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             holder.AddComponent<MeshFilter>().sharedMesh = mesh;
-            holder.AddComponent<MeshRenderer>().sharedMaterial =
+            rockRenderer = holder.AddComponent<MeshRenderer>();
+            rockRenderer.sharedMaterial =
                 MaterialLibrary.GetTinted(MaterialKind.RustMetal,
                     new Color(0.85f, 0.82f, 0.78f), 1f, "terrain_rock");
             Debug.Log($"[TerrainScatter] rocks placed: {placed}");
@@ -349,7 +367,8 @@ namespace OrbitalSimulator.Core
             mesh.indexFormat = vertices.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             mesh.RecalculateBounds();
             holder.AddComponent<MeshFilter>().sharedMesh = mesh;
-            holder.AddComponent<MeshRenderer>().sharedMaterial = material;
+            grassRenderer = holder.AddComponent<MeshRenderer>();
+            grassRenderer.sharedMaterial = material;
             Debug.Log($"[TerrainScatter] grass tufts placed: {placed}");
         }
 
