@@ -3,6 +3,15 @@
 Original naming only: real astronomical bodies (Earth, Moon, Mars, Sun)
 and neutral engineering part names. No third-party trademarks.
 
+## Visual Overhaul (2026-12-31)
+
+Полноценная визуальная переработка по фазам Ф0–Ф10: аудит и
+художественное направление зафиксированы в
+[VISUAL_OVERHAUL.md](VISUAL_OVERHAUL.md); дальше — материалы и
+геометрический фундамент, модели ракеты, terrain/окружение, космодром,
+освещение, интерфейс, камера, астронавт, анимации и полировка.
+Каждый этап: запуск, скриншоты, проверка по критериям качества, PR.
+
 ## Stage 1 — Initialization, LFS and CI/CD
 
 - [x] Unity `6000.7.0f1` project skeleton and HDRP `17.7.0` manifest.
