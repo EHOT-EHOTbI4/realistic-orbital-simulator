@@ -1171,23 +1171,26 @@ namespace OrbitalSimulator.Core
             {
                 fontSize = 15,
                 fontStyle = FontStyle.Bold,
-                textColor = HudTextDim,
             };
-            hudLabelStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, textColor = HudTextDim };
+            hudTitleStyle.normal.textColor = HudTextDim;
+            hudLabelStyle = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+            hudLabelStyle.normal.textColor = HudTextDim;
             hudValueStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 22,
                 fontStyle = FontStyle.Bold,
-                textColor = HudTextHi,
             };
+            hudValueStyle.normal.textColor = HudTextHi;
             hudBigStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 34,
                 fontStyle = FontStyle.Bold,
-                textColor = HudTextHi,
             };
-            hudSmallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13, textColor = HudTextHi };
-            hudDebugStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, textColor = HudTextHi };
+            hudBigStyle.normal.textColor = HudTextHi;
+            hudSmallStyle = new GUIStyle(GUI.skin.label) { fontSize = 13 };
+            hudSmallStyle.normal.textColor = HudTextHi;
+            hudDebugStyle = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+            hudDebugStyle.normal.textColor = HudTextHi;
         }
 
         private static void HudPanel(Rect rect)
@@ -1216,9 +1219,9 @@ namespace OrbitalSimulator.Core
             var style = new GUIStyle(hudSmallStyle)
             {
                 alignment = TextAnchor.MiddleCenter,
-                textColor = color,
                 fontStyle = FontStyle.Bold,
             };
+            style.normal.textColor = color;
             GUI.Label(rect, text, style);
         }
 
@@ -1232,7 +1235,8 @@ namespace OrbitalSimulator.Core
         private void DrawStatusRow(float x, float y, string label, string value, Color valueColor)
         {
             GUI.Label(new Rect(x, y, 110f, 20f), label, hudLabelStyle);
-            var style = new GUIStyle(hudSmallStyle) { textColor = valueColor };
+            var style = new GUIStyle(hudSmallStyle);
+            style.normal.textColor = valueColor;
             GUI.Label(new Rect(x + 118f, y, 176f, 20f), value, style);
         }
 
