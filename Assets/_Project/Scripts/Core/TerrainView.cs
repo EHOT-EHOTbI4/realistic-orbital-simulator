@@ -90,6 +90,63 @@ namespace OrbitalSimulator.Core
                 }
             }
 
+            // Юбка по периметру: опускает край на 30 м под поверхность
+            // планеты, чтобы квадратная граница участка не висела в воздухе
+            // и не давала рваных осколков на фоне сферы с высоты.
+            // Направления цепочек подобраны под правило Unity (front = CW
+            // снаружи, RH-cross внутрь): (Ti, Bi, Ti+1) / (Ti+1, Bi, Bi+1).
+            var skirtTriangles = new System.Collections.Generic.List<int>();
+            var skirtVertices = new System.Collections.Generic.List<Vector3>(vertices);
+            var skirtNormals = new System.Collections.Generic.List<Vector3>(normals);
+            var skirtUvs = new System.Collections.Generic.List<Vector2>(uvs);
+
+            void AddSkirtChain(int[] chainTop, Vector3 outward)
+            {
+                int firstBottom = skirtVertices.Count;
+                for (int i = 0; i < chainTop.Length; i++)
+                {
+                    Vector3 top = vertices[chainTop[i]];
+                    skirtVertices.Add(new Vector3(top.x, top.y - 30f, top.z));
+                    skirtNormals.Add(outward);
+                    skirtUvs.Add(uvs[chainTop[i]]);
+                }
+                for (int i = 0; i < chainTop.Length - 1; i++)
+                {
+                    int t0 = chainTop[i];
+                    int t1 = chainTop[i + 1];
+                    int b0 = firstBottom + i;
+                    int b1 = firstBottom + i + 1;
+                    skirtTriangles.Add(t0); skirtTriangles.Add(b0); skirtTriangles.Add(t1);
+                    skirtTriangles.Add(t1); skirtTriangles.Add(b0); skirtTriangles.Add(b1);
+                }
+            }
+
+            int last = vertsPerSide - 1;
+            var north = new int[vertsPerSide];
+            var south = new int[vertsPerSide];
+            var west = new int[vertsPerSide];
+            var east = new int[vertsPerSide];
+            for (int i = 0; i < vertsPerSide; i++)
+            {
+                north[i] = i;                          // z=-2000, ix по возрастанию
+                south[i] = last * vertsPerSide + (last - i); // z=+2000, ix по убыванию
+                west[i] = i * vertsPerSide;            // x=-2000, iz по возрастанию
+                east[i] = (last - i) * vertsPerSide + last;  // x=+2000, iz по убыванию
+            }
+            AddSkirtChain(north, new Vector3(0f, 0f, -1f));
+            AddSkirtChain(south, new Vector3(0f, 0f, 1f));
+            AddSkirtChain(west, new Vector3(-1f, 0f, 0f));
+            AddSkirtChain(east, new Vector3(1f, 0f, 0f));
+
+            var allTriangles = new int[triangles.Length + skirtTriangles.Count];
+            triangles.CopyTo(allTriangles, 0);
+            skirtTriangles.CopyTo(allTriangles, triangles.Length);
+
+            vertices = skirtVertices.ToArray();
+            normals = skirtNormals.ToArray();
+            uvs = skirtUvs.ToArray();
+            triangles = allTriangles;
+
             var mesh = new Mesh
             {
                 name = "LocalTerrain",

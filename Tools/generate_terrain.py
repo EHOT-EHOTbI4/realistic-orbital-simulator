@@ -226,6 +226,12 @@ def build_textures(heights):
     img *= np.clip(1.0 - lap_up * 0.010, 0.88, 1.03)[..., None]
     del lap_up
 
+    # Край участка выцветает в цвет полюса планеты (лёд 0.934 в текстуре
+    # Земли): квадратная граница террейна не должна читаться с воздуха.
+    rim_fade = smoothstep(1750.0, 1995.0, dist)
+    img = img * (1 - rim_fade[..., None]) + np.float32(0.934) * rim_fade[..., None]
+    del rim_fade
+
     flat_mask = np.zeros((TEX, TEX), dtype=np.float32)
     asphalt = np.array([0.145, 0.145, 0.15], dtype=np.float32)
     for (ax, az), (bx, bz), width in ROADS:
