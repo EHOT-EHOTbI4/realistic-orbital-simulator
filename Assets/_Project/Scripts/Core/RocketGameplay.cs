@@ -70,6 +70,15 @@ namespace OrbitalSimulator.Core
         {
             if (!initialized) return;
 
+            // TEMP DEBUG (убрать после диагностики осколков Этапа A):
+            // KP_1 террейн, KP_2 оболочки атмосфер, KP_3 поверхности планет.
+            if (Input.GetKeyDown(KeyCode.Keypad1) && terrainView != null)
+                terrainView.gameObject.SetActive(!terrainView.gameObject.activeSelf);
+            if (Input.GetKeyDown(KeyCode.Keypad2) && planetVisuals != null)
+                planetVisuals.ToggleShells();
+            if (Input.GetKeyDown(KeyCode.Keypad3) && planetVisuals != null)
+                planetVisuals.ToggleSurfaces();
+
             try
             {
                 HandleInput();

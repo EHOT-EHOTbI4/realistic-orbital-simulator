@@ -320,6 +320,32 @@ namespace OrbitalSimulator.Core
             return t * t * (3.0 - 2.0 * t);
         }
 
+        // TEMP DEBUG (убрать после диагностики осколков Этапа A):
+        // переключение видимости оболочек/поверхностей клавишами KP_2/KP_3.
+        public void ToggleShells()
+        {
+            foreach (BodyVisual body in bodies)
+            {
+                if (body.Root.childCount > 1)
+                {
+                    GameObject shell = body.Root.GetChild(1).gameObject;
+                    shell.SetActive(!shell.activeSelf);
+                }
+            }
+        }
+
+        public void ToggleSurfaces()
+        {
+            foreach (BodyVisual body in bodies)
+            {
+                if (body.Root.childCount > 0)
+                {
+                    GameObject surface = body.Root.GetChild(0).gameObject;
+                    surface.SetActive(!surface.activeSelf);
+                }
+            }
+        }
+
         /// <summary>
         /// Единичная UV-сфера (радиус 1) с дублированным швом по долготе:
         /// текстуры equirectangular тайлятся по X без шва. Полюса на ±Y,
