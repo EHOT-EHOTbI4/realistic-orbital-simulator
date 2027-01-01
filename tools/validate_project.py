@@ -99,6 +99,7 @@ for relative in (
     "Assets/_Project/Scripts/Core/RocketFlightState.cs",
     "Assets/_Project/Scripts/Core/GameplaySession.cs",
     "Assets/_Project/Scripts/Core/RocketGameplay.cs",
+    "Assets/_Project/Scripts/Core/ScreenshotCapture.cs",
     "Assets/_Project/Tests/EditMode/SmokeTests.cs",
     "Assets/_Project/Tests/EditMode/PhysicsFoundationTests.cs",
     "Assets/_Project/Tests/EditMode/AttitudeAndAssemblyTests.cs",
@@ -106,6 +107,7 @@ for relative in (
     "Assets/_Project/Tests/PlayMode/OrbitalGameTests.cs",
     "Assets/_Project/Tests/PlayMode/RocketGameplayTests.cs",
     ".github/workflows/build.yml",
+    ".github/workflows/screenshots.yml",
     ".gitignore",
     ".gitattributes",
 ):
@@ -147,6 +149,19 @@ require(
     not re.search(r"(?m)^\s*GAME_CI_CLI_VERSION\s*:", workflow),
     "Do not set GAME_CI_CLI_VERSION in the environment; pin cliVersion in the step instead",
 )
+
+screenshots_workflow = read(".github/workflows/screenshots.yml")
+for required_text in (
+    "game-ci/unity-builder@v6.0.1",
+    "ubuntu-6000.7.0f1-linux-il2cpp-4.0.0",
+    "xvfb-run",
+    "-screenshotMode",
+    "actions/upload-artifact@v4",
+):
+    require(
+        required_text in screenshots_workflow,
+        f"screenshots workflow is missing: {required_text}",
+    )
 
 ignore_rules = read(".gitignore")
 for rule in (".env", ".env.*", "*.ulf", "*.pem", "Library/", "build/"):
