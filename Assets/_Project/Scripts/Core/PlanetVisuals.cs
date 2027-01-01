@@ -271,7 +271,7 @@ namespace OrbitalSimulator.Core
                 // межпланетные дистанции). С высотой far растёт и к ~1000 км
                 // перекрывает Луну (384 млн м) и Марс.
                 float far = (float)Math.Min(FarClipDistance,
-                    Math.Max(300.0, altitude * 400.0));
+                    Math.Max(2.0e4, altitude * 400.0));
                 if (Math.Abs(camera.farClipPlane - far) > 1f)
                     camera.farClipPlane = far;
             }
