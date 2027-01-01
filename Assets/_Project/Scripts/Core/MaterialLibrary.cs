@@ -97,25 +97,23 @@ namespace OrbitalSimulator.Core
                 normalApplied = true;
             }
 
+            // ВНИМАНИЕ: _MetallicGlossMap в плеере давал чёрную ракету при
+            // живых текстурах (smoke Этапа A: gloss=True, но детали чёрные —
+            // карта в рантайме читается не так, как в PNG). Пока используем
+            // скалярные metallic/glossiness по видам; карты gloss лежат в
+            // репозитории и вернутся с нормальными .meta в редакторе.
             bool glossApplied = false;
-            if (gloss != null && gloss.width > 1 && material.HasProperty("_MetallicGlossMap"))
-            {
-                material.SetTexture("_MetallicGlossMap", gloss);
-                material.SetTextureScale("_MetallicGlossMap", new Vector2(textureScale, textureScale));
-                material.SetFloat("_Metallic", 1.0f);
-                material.SetFloat("_Glossiness", 1.0f);
-                glossApplied = true;
-            }
-            if (!glossApplied && scalars.TryGetValue(kind, out Vector2 scalar))
+            if (scalars.TryGetValue(kind, out Vector2 scalar))
             {
                 if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", scalar.x);
                 if (material.HasProperty("_Glossiness")) material.SetFloat("_Glossiness", scalar.y);
             }
 
+            material.name = "ROS_" + kind + keySuffix;
             string shaderName = shader != null ? shader.name : "null";
             Debug.Log($"[MatLib] {material.name}: shader={shaderName} " +
-                      $"albedo={albedo != null} normal={normalApplied} gloss={glossApplied}");
-            material.name = "ROS_" + kind + keySuffix;
+                      $"albedo={albedo != null} normal={normalApplied} " +
+                      $"glossLoaded={gloss != null} glossApplied={glossApplied}");
 
             cache[key] = material;
             return material;
