@@ -109,7 +109,7 @@ namespace OrbitalSimulator.Core
         /// </summary>
         public static double SurfaceRadiusAt(FlightEnvironment environment, DoubleVector3 position)
         {
-            if (environment == null || heights == null) return environment?.Radius ?? 0.0;
+            if (heights == null) return environment.Radius;
             if (Math.Abs(environment.Radius - EarthRadiusMeters) > 1.0) return environment.Radius;
             if (Math.Abs(position.X) > HalfExtent || Math.Abs(position.Z) > HalfExtent)
                 return environment.Radius;

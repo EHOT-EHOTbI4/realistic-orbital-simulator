@@ -95,7 +95,7 @@ namespace OrbitalSimulator.Core
         private static Texture2D LoadTexture(string name)
         {
             Texture2D texture = Resources.Load<Texture2D>("Textures/" + name);
-            if (texture != null) texture.wrapMode = TextureWrapMode.MirroredRepeat;
+            if (texture != null) texture.wrapMode = TextureWrapMode.Mirror;
             return texture;
         }
     }
