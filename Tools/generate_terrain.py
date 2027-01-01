@@ -226,14 +226,14 @@ def build_textures(heights):
     img *= np.clip(1.0 - lap_up * 0.010, 0.88, 1.03)[..., None]
     del lap_up
 
-    # Край участка выцветает в цвет полюса планеты (лёд 0.934 в текстуре
-    # Земли): квадратная граница террейна не должна читаться с воздуха.
-    # Пятно шума поверх — плоская белая полоса сама по себе режет глаз.
-    rim_fade = smoothstep(1750.0, 1995.0, dist)
+    # Край участка выцветает в тёмные тона долины (пятнами шума): яркая
+    # белая полоса «льда» резала глаз отдельными осколками между пиками,
+    # а далёкая сфера в освещении темнее — тёмный край с ней сливается.
+    rim_fade = smoothstep(1700.0, 1995.0, dist)
     mottle = up(fbm((40, 40), 3, (LOW, LOW), 909))
-    ice = np.float32(0.934) * (0.90 + 0.16 * mottle[..., None])
-    img = img * (1 - rim_fade[..., None]) + ice * rim_fade[..., None]
-    del rim_fade, mottle, ice
+    rim_col = np.array([0.33, 0.35, 0.26], dtype=np.float32) * (0.82 + 0.34 * mottle[..., None])
+    img = img * (1 - rim_fade[..., None]) + rim_col * rim_fade[..., None]
+    del rim_fade, mottle, rim_col
 
     flat_mask = np.zeros((TEX, TEX), dtype=np.float32)
     asphalt = np.array([0.145, 0.145, 0.15], dtype=np.float32)
