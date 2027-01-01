@@ -86,7 +86,7 @@ namespace OrbitalSimulator.Core
             Part(pack, tankMesh, suit, new Vector3(0.12f, 0.02f, -0.17f));
             Mesh antennaMesh = MeshBuilders.Lathe("EVA antenna", MeshBuilders.CylinderProfile(0.008f, 0.34f), 6);
             Part(pack, antennaMesh, dark, new Vector3(0.19f, 0.42f, -0.06f),
-                Vector3.one, new Vector3(1f, 1f, 1f), Quaternion.Euler(0f, 0f, -12f));
+                Vector3.one, Quaternion.Euler(0f, 0f, -12f));
 
             // Шланги RCU -> рюкзак по обеим сторонам.
             for (int s = -1; s <= 1; s += 2)

@@ -382,7 +382,7 @@ namespace OrbitalSimulator.Core
                 var visual = new GameObject("EVA Astronaut");
                 visual.transform.SetParent(transform, false);
                 visual.transform.localPosition = Vector3.zero;
-                astronautFigure = AstronautVisual.Build(visual.transform);
+                astronautFigure = OrbitalSimulator.Core.AstronautVisual.Build(visual.transform);
                 astronautVisual = visual.transform;
             }
             astronautVisual.gameObject.SetActive(false);
