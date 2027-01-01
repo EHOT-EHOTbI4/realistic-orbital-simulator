@@ -69,8 +69,7 @@ namespace OrbitalSimulator.Core
                 light.shadowNearPlane = 0.2f;
                 configured++;
                 Debug.Log($"[Lighting] '{light.gameObject.name}' shadows={light.shadows}, " +
-                          $"intensity={light.intensity}, bakeType={light.lightmapBakeType}, " +
-                          $"cullingMask={light.cullingMask}");
+                          $"intensity={light.intensity}, cullingMask={light.cullingMask}");
             }
             Debug.Log($"[Lighting] directional lights configured: {configured}, " +
                       $"shadowDistance={QualitySettings.shadowDistance}, " +
