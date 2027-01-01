@@ -58,21 +58,26 @@ namespace OrbitalSimulator.Core
 
             QualitySettings.shadowDistance = 600f;
             QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowCascades = ShadowCascadeMode.All;
             int configured = 0;
             foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
             {
                 if (light.type != LightType.Directional) continue;
                 light.intensity = 1.35f;
-                light.shadows = LightShadows.Soft;
+                light.shadows = LightShadows.Hard;
                 light.shadowBias = 0.02f;
                 light.shadowNormalBias = 0.06f;
                 light.shadowNearPlane = 0.2f;
                 configured++;
+                Debug.Log($"[Lighting] '{light.gameObject.name}' shadows={light.shadows}, " +
+                          $"intensity={light.intensity}, bakeType={light.lightmapBakeType}, " +
+                          $"cullingMask={light.cullingMask}");
             }
             Debug.Log($"[Lighting] directional lights configured: {configured}, " +
                       $"shadowDistance={QualitySettings.shadowDistance}, " +
                       $"shadowQuality={QualitySettings.shadows}, " +
-                      $"shadowResolution={QualitySettings.shadowResolution}");
+                      $"shadowResolution={QualitySettings.shadowResolution}, " +
+                      $"cascades={QualitySettings.shadowCascades}");
         }
 
         private void Update()
