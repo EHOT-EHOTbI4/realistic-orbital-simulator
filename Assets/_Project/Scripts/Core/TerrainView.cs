@@ -110,7 +110,9 @@ namespace OrbitalSimulator.Core
                     // планеты и прячет квадратную границу участка.
                     Vector3 bottom = top + outward * 400f + new Vector3(0f, -20f, 0f);
                     skirtVertices.Add(bottom);
-                    skirtNormals.Add(outward);
+                    // Нормаль вверх, как у земли: с горизонтальной нормалью
+                    // откос на теневой стороне давал чистую чёрную полосу.
+                    skirtNormals.Add(Vector3.up);
                     skirtUvs.Add(uvs[chainTop[i]]);
                 }
                 for (int i = 0; i < chainTop.Length - 1; i++)

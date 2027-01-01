@@ -70,19 +70,6 @@ namespace OrbitalSimulator.Core
         {
             if (!initialized) return;
 
-            // TEMP DEBUG (убрать после диагностики осколков Этапа A):
-            // Numpad1 террейн, Numpad2 оболочки атмосфер, Numpad3 поверхности планет.
-            Keyboard debugKeyboard = Keyboard.current;
-            if (debugKeyboard != null)
-            {
-                if (debugKeyboard[Key.Numpad1].wasPressedThisFrame && terrainView != null)
-                    terrainView.gameObject.SetActive(!terrainView.gameObject.activeSelf);
-                if (debugKeyboard[Key.Numpad2].wasPressedThisFrame && planetVisuals != null)
-                    planetVisuals.ToggleShells();
-                if (debugKeyboard[Key.Numpad3].wasPressedThisFrame && planetVisuals != null)
-                    planetVisuals.ToggleSurfaces();
-            }
-
             try
             {
                 HandleInput();
