@@ -35,6 +35,7 @@ namespace OrbitalSimulator.Core
         private PlanetVisuals planetVisuals;
         private TerrainView terrainView;
         private TerrainScatter terrainScatter;
+        private LaunchComplex launchComplex;
         private bool initialized;
         private SASMode[] sasModes = (SASMode[])Enum.GetValues(typeof(SASMode));
         private int sasModeIndex;
@@ -263,11 +264,30 @@ namespace OrbitalSimulator.Core
             EnsurePlanetVisuals();
             EnsureTerrainView();
             EnsureTerrainScatter();
+            EnsureLaunchComplex();
             EnsureAstronaut();
             if (trajectoryRenderer == null)
                 trajectoryRenderer = GetComponentInChildren<TrajectoryRenderer>(true);
             initialized = true;
             SyncVisuals();
+        }
+
+        private void EnsureLaunchComplex()
+        {
+            if (launchComplex != null) return;
+
+            try
+            {
+                var complexObject = new GameObject("LaunchComplexHost");
+                launchComplex = complexObject.AddComponent<LaunchComplex>();
+                launchComplex.Initialize(environment, orbitalGame);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("RocketGameplay: launch complex failed, continuing without it: " +
+                                 exception.Message);
+                launchComplex = null;
+            }
         }
 
         private void EnsureTerrainScatter()
