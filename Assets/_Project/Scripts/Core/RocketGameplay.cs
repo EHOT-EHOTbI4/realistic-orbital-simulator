@@ -1249,8 +1249,11 @@ namespace OrbitalSimulator.Core
             float w = main.width - 36f;
 
             GUI.Label(new Rect(x, main.y + 14f, 260f, 20f), "ORBITAL SIMULATOR", hudTitleStyle);
-            HudChip(new Rect(main.x + main.width - 158f, main.y + 12f, 140f, 24f),
-                session.Mode.ToString().ToUpperInvariant(), HudAccent);
+            string modeLabel = session.Mode == GameplayMode.RocketInterior
+                ? "ROCKET INTERIOR"
+                : session.Mode == GameplayMode.RocketExterior ? "ROCKET EXTERIOR" : "EVA";
+            HudChip(new Rect(main.x + main.width - 178f, main.y + 12f, 160f, 24f),
+                modeLabel, HudAccent);
             GUI.Label(new Rect(x, main.y + 36f, w, 16f),
                 "WARP x" + warp.ToString("F0", CultureInfo.InvariantCulture), hudLabelStyle);
 
