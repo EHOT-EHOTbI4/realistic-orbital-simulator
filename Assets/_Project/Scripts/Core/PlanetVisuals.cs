@@ -31,12 +31,12 @@ namespace OrbitalSimulator.Core
         private const string MarsTextureResource = "Textures/planet_mars";
         private const string StarTextureResource = "Textures/sky_stars";
 
-        // Глобальная облачная оболочка Земли: отдельная сфера над поверхностью
-        // с альфа-текстурой, вращается чуть быстрее планеты. Вместе с
-        // билборд-кумулюсами облачной палубы даёт «погодный» слой и с
-        // орбиты, и с подъёма.
-        private const double CloudSphereAltitude = 6500.0;
-        private const float CloudSphereSpinFactor = 1.12f;
+        // Глобальная облачная оболочка Земли: гипотеза «отдельная альфа-сфера
+        // над поверхностью» опровергнута артефактами Ф14a–Ф14c — при
+        // минификации мипами редкая альфа размазывается, и DXT5-альфа-блоки
+        // дают белую пиксельную «конфетти»-мозаику по всему диску планеты.
+        // Облака в рантайме: билборд-кумулюсы облачной палубы + запечённые
+        // в альбедо облачные полосы (F11).
         private const string AtmosphereShaderResource = "Shaders/Atmosphere";
         private const string SkyShaderResource = "Shaders/Sky";
 
@@ -104,8 +104,7 @@ namespace OrbitalSimulator.Core
                 sphereMesh,
                 new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.0f,
                 atmosphereIntensity: 0.95f,
-                atmosphereAltitude: environment.AtmosphereCutoffAltitude,
-                withClouds: true));
+                atmosphereAltitude: environment.AtmosphereCutoffAltitude));
 
             bodies.Add(CreateBody(
                 "Moon", MoonTextureResource, MoonCenterPhysics,
