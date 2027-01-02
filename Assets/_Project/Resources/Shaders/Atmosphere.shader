@@ -92,6 +92,12 @@ Shader "OrbitalSimulator/Atmosphere"
                 float ceilingFade = 1.0 - smoothstep(0.12, 0.75, ceiling);
                 float3 col = _AtmoColor.rgb * fresnel * _Intensity *
                     (0.25 + 0.75 * sunAmount) * fade * ceilingFade;
+                // Тёплый тинт у терминатора: газовое свечение над ночной
+                // стороной сдвигается в оранжево-розовое рассветное.
+                float warm = pow(clamp(1.0 - sunAmount * 1.6, 0.0, 1.0), 1.6);
+                col = lerp(col,
+                    col * float3(1.3, 0.72, 0.42) + float3(0.22, 0.07, 0.0) *
+                    fresnel, warm * 0.65);
                 return half4(col, 1.0);
             }
             ENDCG

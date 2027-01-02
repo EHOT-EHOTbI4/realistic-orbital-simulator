@@ -96,11 +96,13 @@ jobs:
           for shot in pad complex ascent orbit; do
             echo "Capturing $shot"
             set +e
-            timeout 240s xvfb-run -a -s "-screen 0 1280x720x24" "$EXE" \
+            # Теплап 60: под llvmpipe кадр тяжёлый (меш террейна 513² +
+            # пост-обработка); 60 кадров достаточно для стабилизации.
+            timeout 560s xvfb-run -a -s "-screen 0 1280x720x24" "$EXE" \
               -screen-width 1280 -screen-height 720 -screen-fullscreen 0 \
               -force-glcore \
               -screenshotMode -screenshotShot "$shot" \
-              -screenshotDir "$PWD/screenshots" -screenshotWarmup 150 \
+              -screenshotDir "$PWD/screenshots" -screenshotWarmup 60 \
               -logFile "$PWD/screenshots/$shot.log"
             status=$?
             set -e

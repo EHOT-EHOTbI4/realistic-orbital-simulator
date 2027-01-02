@@ -78,36 +78,45 @@ def panel_height(cell=128, groove=0.55):
     """Высота обшивки: швы панелей и ряды заклёпок."""
     ys, xs = np.mgrid[0:S, 0:S]
     h = np.full((S, S), 0.6, dtype=np.float32)
-    seam_x = np.clip(1.0 - np.abs((xs % cell) - cell / 2 + cell / 2) / 1.5, 0, 1)
-    seam_y = np.clip(1.0 - np.abs((ys % cell) - cell / 2 + cell / 2) / 1.5, 0, 1)
-    seam = np.maximum(1.0 - np.minimum(xs % cell, cell - xs % cell) / 1.5,
-                      1.0 - np.minimum(ys % cell, cell - ys % cell) / 1.5)
+    seam = np.maximum(1.0 - np.minimum(xs % cell, cell - xs % cell) / 1.1,
+                      1.0 - np.minimum(ys % cell, cell - ys % cell) / 1.1)
     seam = np.clip(seam, 0, 1)
-    h -= groove * seam
+    h -= 0.8 * seam
+    # Ряды заклёпок вдоль каждой панели + рамочные линии крупных секций.
     rivet = ((np.minimum(xs % cell, cell - xs % cell) < 3) &
-             ((ys % 16) < 2)).astype(np.float32) * 0.25
+             ((ys % 12) < 2)).astype(np.float32) * 0.30
     h += rivet
+    frame = np.clip(1.0 - np.abs((ys % 256) - 128.0) / 2.0, 0, 1) * 0.12
+    h -= frame
     return f32(h), seam
 
 
-def painted(name, base_color, seed, metallic=0.08, smoothness=0.52):
+def painted(name, base_color, seed, metallic=0.08, smoothness=0.52, soot=False):
     height, seam = panel_height()
-    grain = fbm((90, 90), 4, seed)
+    grain = fbm((140, 140), 4, seed)
     height = height + (grain - 0.5) * 0.22
     streaks = fbm((3, 60), 3, seed + 7)
     grime = fbm((10, 10), 4, seed + 13)
     albedo = np.ones((S, S, 3), dtype=np.float32) * np.array(base_color, dtype=np.float32)
     albedo *= (0.94 + 0.10 * grain[..., None])
     albedo *= (1.0 - 0.28 * seam[..., None])
-    albedo *= (1.0 - 0.35 * smoothstep(0.55, 0.85, grime)[..., None])
-    albedo *= (1.0 - 0.18 * smoothstep(0.6, 0.9, streaks)[..., None])
-    rough = np.clip(1.0 - smoothness + 0.35 * smoothstep(0.5, 0.85, grime) - 0.1 * (grain - 0.5), 0.05, 1.0)
+    albedo *= (1.0 - 0.40 * smoothstep(0.55, 0.85, grime)[..., None])
+    albedo *= (1.0 - 0.22 * smoothstep(0.6, 0.9, streaks)[..., None])
+    # Копоть двигательных отсеков: тёмные аморфные пятна + резкий нагар
+    # у «горячих» материалов. Размытые пятна, блики выжигаются.
+    soot_mask = 0.0
+    if soot:
+        soot_mask = smoothstep(0.52, 0.8, fbm((18, 18), 5, seed + 41))
+        albedo *= (1.0 - 0.45 * soot_mask[..., None])
+    rough = np.clip(1.0 - smoothness + 0.38 * smoothstep(0.5, 0.85, grime)
+                    - 0.1 * (grain - 0.5) + 0.3 * soot_mask
+                    - 0.15 * smoothstep(0.6, 0.9, streaks), 0.05, 1.0)
     gloss = np.stack([np.full((S, S), metallic, dtype=np.float32),
                       np.zeros((S, S), dtype=np.float32),
                       np.zeros((S, S), dtype=np.float32),
                       1.0 - rough], axis=-1)
     save_rgb(albedo, f"mat_{name}_albedo.png")
-    save_rgb(height_to_normal(height, 1.6) * 0.5 + 0.5, f"mat_{name}_normal.png")
+    save_rgb(height_to_normal(height, 1.9) * 0.5 + 0.5, f"mat_{name}_normal.png")
     save_rgba(gloss, f"mat_{name}_metallicgloss.png")
     print("mat", name)
 
@@ -119,8 +128,11 @@ def concrete(name, seed):
     form += np.clip(1.0 - np.minimum(ys % 128, 128 - ys % 128) / 2.0, 0, 1) * 0.5
     height = height * 0.7 + (1.0 - form) * 0.3
     stains = fbm((8, 8), 4, seed + 3)
+    rust = smoothstep(0.78, 0.92, fbm((50, 50), 4, seed + 23))
     albedo = np.array([0.58, 0.58, 0.565], dtype=np.float32) * (0.86 + 0.24 * height[..., None])
-    albedo *= (1.0 - 0.30 * smoothstep(0.55, 0.9, stains)[..., None])
+    albedo *= (1.0 - 0.32 * smoothstep(0.55, 0.9, stains)[..., None])
+    albedo = albedo * (1.0 - rust[..., None]) + \
+        np.array([0.42, 0.27, 0.17], dtype=np.float32) * (rust[..., None] * 0.75)
     gloss = np.stack([np.zeros((S, S), dtype=np.float32)] * 3 +
                      [np.full((S, S), 0.22, dtype=np.float32) +
                       0.1 * (height - 0.5)], axis=-1)
@@ -203,7 +215,7 @@ def main():
     painted("painted_white", (0.88, 0.87, 0.84), seed=111)
     painted("painted_grey", (0.52, 0.55, 0.59), seed=222, metallic=0.25, smoothness=0.42)
     painted("signal_orange", (0.82, 0.36, 0.07), seed=888, metallic=0.05, smoothness=0.48)
-    painted("heat_metal", (0.24, 0.20, 0.19), seed=999, metallic=0.85, smoothness=0.38)
+    painted("heat_metal", (0.24, 0.20, 0.19), seed=999, metallic=0.85, smoothness=0.38, soot=True)
     painted("glass_dark", (0.05, 0.07, 0.10), seed=1212, metallic=0.10, smoothness=0.92)
     concrete("concrete", seed=333)
     asphalt("asphalt", seed=444)

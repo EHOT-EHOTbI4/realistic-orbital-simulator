@@ -1077,9 +1077,120 @@ namespace OrbitalSimulator.Core
             rocket.SetKinematics(radial * (environment.Radius + 0.001), velocity);
         }
 
+        // Фейковая мягкая тень под аппаратом: карты теней в тестовой среде
+        // llvmpipe недоступны, а «заземлить» ракету на старте необходимо.
+        // Радиальный градиент-квад лежит на террейне под корнем стека,
+        // альфа гаснет с высотой — над ~130 м тень выключается.
+        private Transform vehicleShadow;
+        private MeshRenderer vehicleShadowRenderer;
+        private static Texture2D radialShadowTexture;
+
+        private static Texture2D RadialShadowTexture()
+        {
+            if (radialShadowTexture != null) return radialShadowTexture;
+            const int size = 64;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = (x + 0.5f) / size * 2f - 1f;
+                    float v = (y + 0.5f) / size * 2f - 1f;
+                    float d = Mathf.Sqrt(u * u + v * v);
+                    float a = Mathf.Clamp01(1f - d);
+                    a = a * a * (3f - 2f * a);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(true, true);
+            radialShadowTexture = texture;
+            return radialShadowTexture;
+        }
+
+        private void EnsureVehicleShadow()
+        {
+            if (vehicleShadow != null) return;
+            vehicleShadow = new GameObject("VehicleShadow").transform;
+            vehicleShadow.SetParent(orbitalGame.VesselVisual.parent, false);
+            var filter = vehicleShadow.gameObject.AddComponent<MeshFilter>();
+            var mesh = new Mesh
+            {
+                name = "ShadowQuad",
+                vertices = new[]
+                {
+                    new Vector3(-0.5f, 0f, -0.5f),
+                    new Vector3(0.5f, 0f, -0.5f),
+                    new Vector3(-0.5f, 0f, 0.5f),
+                    new Vector3(0.5f, 0f, 0.5f),
+                },
+                uv = new[]
+                {
+                    new Vector2(0f, 0f), new Vector2(1f, 0f),
+                    new Vector2(0f, 1f), new Vector2(1f, 1f),
+                },
+                triangles = new[] { 0, 2, 1, 1, 2, 3 },
+            };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            filter.sharedMesh = mesh;
+            vehicleShadowRenderer = vehicleShadow.gameObject.AddComponent<MeshRenderer>();
+            var material = new Material(Shader.Find("Standard"));
+            material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetInt("_ZWrite", 0);
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.color = new Color(0f, 0f, 0f, 0.42f);
+            material.mainTexture = RadialShadowTexture();
+            material.renderQueue = 2600;
+            vehicleShadowRenderer.sharedMaterial = material;
+            vehicleShadowRenderer.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.Off;
+            vehicleShadowRenderer.receiveShadows = false;
+        }
+
+        private void UpdateVehicleShadow()
+        {
+            if (vehicleShadowRenderer == null && initialized) EnsureVehicleShadow();
+            if (vehicleShadow == null) return;
+
+            double altitude = rocket.Position.Length - environment.Radius;
+            if (altitude > 130.0)
+            {
+                vehicleShadow.gameObject.SetActive(false);
+                return;
+            }
+            if (!vehicleShadow.gameObject.activeSelf)
+                vehicleShadow.gameObject.SetActive(true);
+
+            // Тень живёт в стартовом районе: высота грунта под центром
+            // площадки (стек при старте всегда над этой точкой).
+            double groundHeight = TerrainModel.IsLoaded
+                ? TerrainModel.HeightAt(0.0, 0.0)
+                : 0.0;
+            DoubleVector3 groundPhysics = new DoubleVector3(
+                0.0, environment.Radius + groundHeight + 0.06, 0.0);
+            vehicleShadow.position = orbitalGame.OriginController
+                .WorldToLocalFloat(groundPhysics);
+            DoubleVector3 normal = TerrainModel.NormalAt(0.0, 0.0);
+            vehicleShadow.rotation = Quaternion.FromToRotation(
+                Vector3.up,
+                new Vector3((float)normal.X, (float)normal.Y, (float)normal.Z));
+
+            float fade = 1f - Mathf.SmoothStep(30f, 110f, (float)altitude);
+            var material = vehicleShadowRenderer.sharedMaterial;
+            Color color = material.color;
+            color.a = 0.42f * fade;
+            material.color = color;
+        }
+
         private void SyncVisuals()
         {
             if (!initialized || orbitalGame == null || orbitalGame.VesselVisual == null) return;
+
+            UpdateVehicleShadow();
 
             Transform vessel = orbitalGame.VesselVisual;
             vessel.rotation = assembly.Attitude.Orientation.ToUnity();
