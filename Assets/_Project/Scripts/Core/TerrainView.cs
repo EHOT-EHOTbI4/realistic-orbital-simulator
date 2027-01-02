@@ -11,7 +11,9 @@ namespace OrbitalSimulator.Core
     /// </summary>
     public sealed class TerrainView : MonoBehaviour
     {
-        private const int Step = 2; // вершина каждые 2 узла сетки 513 -> 257x257
+        // Вершина на каждый узел сетки 513: рельеф читается до горизонта
+        // (при Step=2 дальние горы были огранёнными «складками»).
+        private const int Step = 1;
 
         private OrbitalGame orbitalGame;
         private GameObject root;

@@ -157,7 +157,13 @@ namespace OrbitalSimulator.Core
             followCamera = followCamera != null ? followCamera : Camera.main;
             floatingOrigin.Register(vesselVisual);
             if (followCamera != null)
+            {
                 floatingOrigin.Register(followCamera.transform);
+                // Лёгкий стек пост-обработки (ACES/bloom/vignette/AA):
+                // основной источник «кинематографичности» без HDRP.
+                if (followCamera.GetComponent<PostStack>() == null)
+                    followCamera.gameObject.AddComponent<PostStack>();
+            }
 
             // Establish the double-precision origin before the first float sync.
             floatingOrigin.ShiftOrigin(model.VesselState.Position);

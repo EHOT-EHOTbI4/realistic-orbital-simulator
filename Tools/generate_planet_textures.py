@@ -3,7 +3,7 @@
 
 Детерминированно (фиксированные сиды): повторный запуск даёт те же PNG.
 Шум тайлится по долготе (период по X), поэтому на сфере нет шва.
-Выход: Assets/_Project/Resources/Textures/planet_earth.png (2048x1024),
+Выход: Assets/_Project/Resources/Textures/planet_earth.png (3072x1536),
 planet_moon.png и planet_mars.png (1024x512).
 """
 import pathlib
@@ -59,7 +59,11 @@ def to_image(array_rgb):
         np.clip(array_rgb * 255.0, 0, 255).astype(np.uint8), "RGB")
 
 
-def earth_texture(width=2048, height=1024):
+def f32(array):
+    return array.astype(np.float32)
+
+
+def earth_texture(width=3072, height=1536):
     lat = latitudes(height)[:, None] * np.ones((1, width))
     elev = fbm_tiling(width, height, 6, 7, seed=20261231)
     elev = np.power(elev, 1.25)
@@ -105,11 +109,64 @@ def earth_texture(width=2048, height=1024):
     ice_sea = np.clip((abs_lat - (70.0 + 4.0 * (detail - 0.5))) / 5.0, 0.0, 1.0)
     img = img * (1.0 - ice_sea[..., None]) + 0.93 * ice_sea[..., None]
 
-    # Облачные полосы, «запечённые» в альбедо (дыма-слоя отдельной сферой нет).
+    # Облачные полосы, «запечённые» в альбедо (плюс отдельная облачная
+    # сфера в рантайме: здесь лёгкая основа, сверху живой слой).
     clouds = fbm_tiling(width, height, 10, 6, seed=4242, anisotropy=2.4)
-    cloud_alpha = np.clip((clouds - 0.52) / 0.30, 0.0, 1.0) * 0.55
+    cloud_alpha = np.clip((clouds - 0.52) / 0.30, 0.0, 1.0) * 0.45
     img = img * (1.0 - cloud_alpha[..., None]) + 1.0 * cloud_alpha[..., None]
-    return to_image(img)
+
+    # Маски для вспомогательных карт: океан (блик солнца) и лёд.
+    ocean_mask = f32(ocean)
+    ice_mask = f32(np.clip((abs_lat - 68.0) / 8.0, 0.0, 1.0))
+    return to_image(img), ocean_mask, ice_mask
+
+
+def earth_gloss(ocean_mask, ice_mask):
+    """metallicGloss-карта Земли 1024x512: A = гладкость (океан глянцевый)."""
+    small = Image.fromarray(
+        np.clip(ocean_mask * 255.0, 0, 255).astype(np.uint8), "L"
+    ).resize((1024, 512), Image.BILINEAR)
+    ocean = np.asarray(small, dtype=np.float32) / 255.0
+    small_ice = Image.fromarray(
+        np.clip(ice_mask * 255.0, 0, 255).astype(np.uint8), "L"
+    ).resize((1024, 512), Image.BILINEAR)
+    ice = np.asarray(small_ice, dtype=np.float32) / 255.0
+    smoothness = np.clip(ocean * 0.68 + ice * 0.12 + 0.02, 0.0, 1.0)
+    gloss = np.zeros((512, 1024, 4), dtype=np.float32)
+    gloss[..., 0] = 0.02  # диэлектрик: блику достаточно гладкости
+    gloss[..., 3] = smoothness
+    return gloss
+
+
+def cloud_sphere_texture(width=2048, height=1024):
+    """Альфа-текстура глобальной облачной оболочки (RGBA, белая).
+
+    Крупные когерентные циклонические массы: низкочастотный fBm с высоким
+    числом октав и мягким порогом — у краёв масс диффузный переход, внутри
+    — лёгкая волокнистость. Мелкий «конфетти»-шум запрещён: с орбиты
+    посыпался пиксельной мозаикой по всей планете.
+    """
+    systems = fbm_tiling(width, height, 4, 6, seed=31337, anisotropy=1.6)
+    filaments = fbm_tiling(width, height, 9, 5, seed=31338, anisotropy=2.2)
+    field = systems * 0.78 + filaments * 0.22
+    # Полосатость по широтам: ITCZ и субтропические пояса.
+    lat = np.abs(latitudes(height)[:, None])
+    bands = 0.72 + 0.28 * np.cos(lat * np.pi * 2.4)
+    field = field * bands
+    mass = smoothstep_np(0.42, 0.60, field)
+    body = smoothstep_np(0.35, 0.70, filaments) * 0.30
+    alpha = np.clip(mass * (0.55 + body) + body * mass * 0.3, 0.0, 1.0) * 0.78
+    shade = (0.94 + 0.06 * filaments)[..., None]
+    img = np.ones((height, width, 3), dtype=np.float32) * shade
+    rgba = np.concatenate([img, f32(alpha)[..., None]], axis=-1)
+    return Image.fromarray(
+        np.clip(rgba * 255.0, 0, 255).astype(np.uint8), "RGBA"
+    )
+
+
+def smoothstep_np(edge0, edge1, x):
+    t = np.clip((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return f32(t * t * (3.0 - 2.0 * t))
 
 
 def moon_texture(width=1024, height=512):
@@ -181,9 +238,11 @@ def starfield_texture(width=2048, height=1024):
     img[:, :, 1] += band_light * 0.12
     img[:, :, 2] += band_light * 0.17
 
-    # Звёзды: равномерные точки на сфере, сплат с переносом по X (шов долготы).
+    # Звёзды: равномерные точки на сфере, сплат с переносом по X (шов
+    # долготы). Звезда — 1-2 тексела с крутым спадом: широкие гауссовы
+    # кляксы на скриншотах выглядели как боке, а не как звёзды.
     rng = np.random.default_rng(20261231)
-    count = 7000
+    count = 9000
     star_lon = rng.random(count) * 2.0 * np.pi
     star_lat = np.arcsin(rng.uniform(-1.0, 1.0, count))
     bright = rng.power(0.35, count)
@@ -191,8 +250,13 @@ def starfield_texture(width=2048, height=1024):
     for i in range(count):
         u = (star_lon[i] / (2.0 * np.pi) * width) % width
         v = (0.5 - star_lat[i] / np.pi) * height
-        b = 0.25 + 1.15 * bright[i]
-        radius = 1.0 if bright[i] < 0.85 else 2.0
+        b = 0.30 + 1.25 * bright[i]
+        if bright[i] < 0.55:
+            radius = 0.8
+        elif bright[i] < 0.88:
+            radius = 1.3
+        else:
+            radius = 2.2
         x0 = int(u - 2 * radius - 1)
         x1 = int(u + 2 * radius + 2)
         y0 = max(0, int(v - 2 * radius - 1))
@@ -203,17 +267,18 @@ def starfield_texture(width=2048, height=1024):
         for yy in range(y0, y1):
             for xx in range(x0, x1):
                 d2 = ((xx + 0.5 - u) ** 2 + (yy + 0.5 - v) ** 2) / (radius ** 2)
-                if d2 > 6.0:
+                if d2 > 4.0:
                     continue
-                falloff = np.exp(-d2)
+                falloff = np.exp(-d2 * 3.0)
                 img[yy, xx % width] += color * b * falloff
     return to_image(img)
 
 
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    earth, ocean_mask, ice_mask = earth_texture()
     jobs = [
-        ("planet_earth.png", earth_texture()),
+        ("planet_earth.png", earth),
         ("planet_moon.png", moon_texture()),
         ("planet_mars.png", mars_texture()),
         ("sky_stars.png", starfield_texture()),
@@ -222,6 +287,17 @@ def main():
         path = OUT_DIR / name
         image.save(path, optimize=True)
         print(f"{path}: {image.size[0]}x{image.size[1]}")
+
+    gloss_path = OUT_DIR / "planet_earth_gloss.png"
+    Image.fromarray(
+        np.clip(earth_gloss(ocean_mask, ice_mask) * 255.0, 0, 255)
+        .astype(np.uint8), "RGBA"
+    ).save(gloss_path, optimize=True)
+    print(f"{gloss_path}: 1024x512")
+
+    clouds_path = OUT_DIR / "planet_clouds.png"
+    cloud_sphere_texture().save(clouds_path, optimize=True)
+    print(f"{clouds_path}: 1024x512")
 
 
 if __name__ == "__main__":

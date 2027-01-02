@@ -1,0 +1,128 @@
+name: Visual screenshots
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UNITY_VERSION: 6000.7.0f1
+
+jobs:
+  screenshots:
+    name: Build Linux player and capture screenshots
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Static project validation
+        run: python3 tools/validate_project.py
+
+      - name: Cache Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-${{ env.UNITY_VERSION }}-screenshots-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-${{ env.UNITY_VERSION }}-screenshots-
+            Library-${{ env.UNITY_VERSION }}-
+
+      - name: Build Linux player
+        uses: game-ci/unity-builder@v6.0.1
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          targetPlatform: StandaloneLinux64
+          cliVersion: v0.1.86
+          githubToken: ${{ github.token }}
+          customImage: unityci/editor:ubuntu-6000.7.0f1-linux-il2cpp-4.0.0
+          projectPath: .
+          buildsPath: build
+          buildName: StandaloneLinux64
+          buildMethod: OrbitalSimulator.Editor.BuildScript.BuildLinux64
+
+      - name: Remove IL2CPP debug backup folder
+        run: sudo find build -type d -name "*BackUpThisFolder*" -exec rm -rf {} +
+
+      - name: Install headless rendering tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-utils
+
+      - name: Capture screenshots
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+          GALLIUM_DRIVER: llvmpipe
+          XDG_CACHE_HOME: ${{ github.workspace }}/.cache
+          # Только GL/llvmpipe: lavapipe (софтверный Vulkan) loader видит,
+          # но Unity-плеер отбраковывает устройства deviceType=CPU
+          # («Vulkan detection: 0», «Forced renderer 21 is not supported»),
+          # поэтому попытка -force-vulkan заведомо мертва в облаке.
+          # Тени проверяются в редакторе/на Windows (см. Docs §5).
+        run: |
+          set -euo pipefail
+          EXE=""
+          for candidate in build/StandaloneLinux64/OrbitalSimulator build/StandaloneLinux64/OrbitalSimulator.x86_64; do
+            if [ -f "$candidate" ]; then
+              EXE="$candidate"
+              break
+            fi
+          done
+          if [ -z "$EXE" ]; then
+            echo "Linux player executable not found"
+            find build -maxdepth 3 -type f -print || true
+            exit 1
+          fi
+          # GameCI builds as root; the runner cannot chmod the player itself.
+          sudo chmod +x "$EXE"
+          mkdir -p screenshots
+
+          for shot in pad complex ascent orbit; do
+            echo "Capturing $shot"
+            set +e
+            # Теплап 60: под llvmpipe кадр тяжёлый (меш террейна 513² +
+            # пост-обработка); 60 кадров достаточно для стабилизации.
+            timeout 560s xvfb-run -a -s "-screen 0 1280x720x24" "$EXE" \
+              -screen-width 1280 -screen-height 720 -screen-fullscreen 0 \
+              -force-glcore \
+              -screenshotMode -screenshotShot "$shot" \
+              -screenshotDir "$PWD/screenshots" -screenshotWarmup 60 \
+              -logFile "$PWD/screenshots/$shot.log"
+            status=$?
+            set -e
+            if [ ! -s "screenshots/$shot.png" ]; then
+              echo "Screenshot $shot was not produced (player exit $status)"
+              tail -60 "screenshots/$shot.log" || true
+              exit 1
+            fi
+            if [ "$status" -ne 0 ]; then
+              echo "$shot: PNG exists, player exit $status — continuing"
+            fi
+          done
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.event.pull_request.number || github.ref_name }}
+          path: |
+            screenshots/*.png
+            screenshots/*.log
+          if-no-files-found: error
+          retention-days: 30

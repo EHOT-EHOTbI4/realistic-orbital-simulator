@@ -69,6 +69,17 @@ Shader "OrbitalSimulator/Sky"
                 float h = clamp(dir.y, -1.0, 1.0);
                 float dayT = pow(clamp(h, 0.0, 1.0), 0.55);
                 half3 day = lerp(_HorizonColor.rgb, _ZenithColor.rgb, dayT);
+                // Световая дымка у горизонта: полоса светлого воздуха
+                // отделяет землю от неба, «утепляет» стык кадра.
+                day = lerp(day, _HorizonColor.rgb * 1.06,
+                           pow(1.0 - abs(h), 8.0) * 0.22);
+                // Закатный тинт: при низком солнце тёплое зарево со
+                // стороны солнца у горизонта.
+                float sunset = (1.0 - smoothstep(0.08, 0.34, sunDir.y)) *
+                    clamp(dot(dir, sunDir) * 0.5 + 0.5, 0.0, 1.0);
+                day = lerp(day,
+                    day * float3(1.28, 0.78, 0.5) + float3(0.3, 0.09, 0.02) *
+                    pow(sunset, 2.0), clamp(sunset, 0.0, 1.0) * 0.7);
                 // Ниже горизонта — продолжение дымки к бледному цвету.
                 day = lerp(day, _HorizonColor.rgb * 0.85,
                            clamp(-h * 3.0, 0.0, 1.0));

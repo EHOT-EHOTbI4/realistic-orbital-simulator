@@ -29,6 +29,13 @@ namespace OrbitalSimulator.Core
         private const string MoonTextureResource = "Textures/planet_moon";
         private const string MarsTextureResource = "Textures/planet_mars";
         private const string StarTextureResource = "Textures/sky_stars";
+
+        // Глобальная облачная оболочка Земли: гипотеза «отдельная альфа-сфера
+        // над поверхностью» опровергнута артефактами Ф14a–Ф14c — при
+        // минификации мипами редкая альфа размазывается, и DXT5-альфа-блоки
+        // дают белую пиксельную «конфетти»-мозаику по всему диску планеты.
+        // Облака в рантайме: билборд-кумулюсы облачной палубы + запечённые
+        // в альбедо облачные полосы (F11).
         private const string AtmosphereShaderResource = "Shaders/Atmosphere";
         private const string SkyShaderResource = "Shaders/Sky";
 
@@ -65,6 +72,14 @@ namespace OrbitalSimulator.Core
         private Light sunLight;
         private bool initialized;
 
+        // Облачная палуба вокруг стартового комплекса: кластеры кумулюсов
+        // на ~2,4 км (плюс редкие перистые «вискеры» выше). Центр — точка
+        // старта на полюсе +Y физического кадра, вращение Земли её не
+        // смещает, поэтому палуба статична относительно плоскости старта
+        // и регистрируется в FloatingOrigin как обычный объект.
+        private const double CloudDeckAltitude = 2400.0;
+        private Transform cloudDeck;
+
         /// <summary>
         /// Создаёт визуалы тел для окружения <paramref name="flightEnvironment"/>
         /// (тело в центре физики) плюс Луну и Марс как далёкие объекты.
@@ -76,14 +91,17 @@ namespace OrbitalSimulator.Core
             orbitalGame = game;
             gameplay = rocketGameplay;
 
-            Mesh sphereMesh = CreateSphereMesh(64, 48);
+            // Сфера 384×256: с высоты подъёма силуэт горизонта планеты и
+            // лимб атмосферы должны быть гладкими (64 сегмента давали
+            // рваный «пилой» край облачного слоя на скриншотах).
+            Mesh sphereMesh = CreateSphereMesh(384, 256);
 
             bodies.Add(CreateBody(
                 "Earth", EarthTextureResource, DoubleVector3.Zero,
                 environment.Radius, environment.RotationRate,
                 sphereMesh,
-                new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.5f,
-                atmosphereIntensity: 1.6f,
+                new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.0f,
+                atmosphereIntensity: 0.95f,
                 atmosphereAltitude: environment.AtmosphereCutoffAltitude));
 
             bodies.Add(CreateBody(
@@ -95,8 +113,8 @@ namespace OrbitalSimulator.Core
             bodies.Add(CreateBody(
                 "Mars", MarsTextureResource, MarsCenterPhysics,
                 MarsRadius, MarsRotationRate, sphereMesh,
-                new Color(0.80f, 0.50f, 0.30f), atmospherePower: 4.0f,
-                atmosphereIntensity: 0.55f,
+                new Color(0.80f, 0.50f, 0.30f), atmospherePower: 3.2f,
+                atmosphereIntensity: 0.5f,
                 atmosphereAltitude: MarsAtmosphereAltitude));
 
             SetupSkybox();
@@ -135,6 +153,12 @@ namespace OrbitalSimulator.Core
                     atmosphereMaterial.SetColor("_AtmoColor", atmosphereColor);
                     atmosphereMaterial.SetFloat("_Power", atmospherePower);
                     atmosphereMaterial.SetFloat("_Intensity", atmosphereIntensity);
+                    // Фрагменты оболочки рядом с камерой (пол «под ногами»
+                    // при подъёме, стенка над головой на орбите) гасим по
+                    // дистанции: на скользящих углах Fresnel выжигал
+                    // белую полосу в кадре ascent.
+                    atmosphereMaterial.SetFloat("_FadeStart", 60000f);
+                    atmosphereMaterial.SetFloat("_FadeEnd", 240000f);
 
                     var shell = new GameObject("Atmosphere");
                     shell.transform.SetParent(root.transform, false);
@@ -188,6 +212,10 @@ namespace OrbitalSimulator.Core
                 material.SetFloat("_Smoothness", 0.0f);
             if (material.HasProperty("_Metallic"))
                 material.SetFloat("_Metallic", 0.0f);
+            // ВАЖНО: gloss/металлик-карты на поверхности планеты выключены.
+            // DXT-сжатая smoothness-карта на дистанции 6 млн м даёт блочные
+            // шумные блики — планета покрывается пиксельной «конфетти»-
+            // мозаикой (проверено артефактами Ф14a/Ф14b).
             return material;
         }
 
@@ -226,6 +254,8 @@ namespace OrbitalSimulator.Core
             FloatingOrigin origin = orbitalGame.OriginController;
             if (origin == null) return;
 
+            EnsureCloudDeck();
+
             double simSeconds = orbitalGame.WarpController != null
                 ? orbitalGame.WarpController.FrameSimulationSeconds(
                     Time.unscaledDeltaTime)
@@ -249,6 +279,20 @@ namespace OrbitalSimulator.Core
                         "_SunDirection",
                         new Vector4(sunDirection.x, sunDirection.y,
                             sunDirection.z, 0.0f));
+                    // Вверх из центра планеты на камеру: шейдер атмосферы
+                    // гасит «потолок» над камерой (голубая стена на орбите),
+                    // оставляя лимб светиться.
+                    Vector3 cameraUp = Vector3.up;
+                    Camera updateCamera = orbitalGame.FollowCamera;
+                    if (updateCamera != null && body.Root != null)
+                    {
+                        Vector3 delta = updateCamera.transform.position -
+                            body.Root.position;
+                        if (delta.sqrMagnitude > 1f) cameraUp = delta.normalized;
+                    }
+                    body.AtmosphereMaterial.SetVector(
+                        "_CameraUp",
+                        new Vector4(cameraUp.x, cameraUp.y, cameraUp.z, 0.0f));
                 }
             }
 
@@ -275,6 +319,82 @@ namespace OrbitalSimulator.Core
                 if (Math.Abs(camera.farClipPlane - far) > 1f)
                     camera.farClipPlane = far;
             }
+        }
+
+        private void EnsureCloudDeck()
+        {
+            if (cloudDeck != null || orbitalGame == null) return;
+            FloatingOrigin origin = orbitalGame.OriginController;
+            if (origin == null) return;
+
+            cloudDeck = new GameObject("CloudDeck").transform;
+            cloudDeck.SetParent(transform, false);
+            cloudDeck.position = origin.WorldToLocalFloat(
+                new DoubleVector3(0.0, environment.Radius + CloudDeckAltitude, 0.0));
+            origin.Register(cloudDeck);
+
+            Mesh quad = BillboardFX.SpriteQuad();
+            Material cloudMaterial = BillboardFX.CloudMaterial();
+            Material wispMaterial = BillboardFX.WispMaterial();
+
+            var rng = new System.Random(20270102);
+            // Кластеры кумулюсов: 26 «шапок» по 7–10 пухов в пределах
+            // 26 км от старта, высота кванта ±160 м вокруг палубы.
+            for (int cluster = 0; cluster < 26; cluster++)
+            {
+                double angle = rng.NextDouble() * Math.PI * 2.0;
+                double radius = Math.Sqrt(rng.NextDouble()) * 26000.0;
+                float centerX = (float)(Math.Cos(angle) * radius);
+                float centerZ = (float)(Math.Sin(angle) * radius);
+                int puffs = 7 + rng.Next(4);
+                for (int p = 0; p < puffs; p++)
+                {
+                    double spreadAngle = rng.NextDouble() * Math.PI * 2.0;
+                    double spread = Math.Abs(Gaussian(rng)) * 1900.0;
+                    float size = 620f + (float)rng.NextDouble() * 1500f;
+                    AddCloudPuff(quad, cloudMaterial, new Vector3(
+                        centerX + (float)(Math.Cos(spreadAngle) * spread),
+                        (float)(Gaussian(rng) * 160.0),
+                        centerZ + (float)(Math.Sin(spreadAngle) * spread)),
+                        new Vector2(size, size * 0.62f));
+                }
+            }
+
+            // Перистые «вискеры» на ~1,7 км выше палубы: огромные и почти
+            // прозрачные, дают слоистость неба с земли и с подъёма.
+            for (int wisp = 0; wisp < 10; wisp++)
+            {
+                double angle = rng.NextDouble() * Math.PI * 2.0;
+                double radius = Math.Sqrt(rng.NextDouble()) * 30000.0;
+                float size = 3200f + (float)rng.NextDouble() * 2000f;
+                AddCloudPuff(quad, wispMaterial, new Vector3(
+                    (float)(Math.Cos(angle) * radius),
+                    1700f + (float)rng.NextDouble() * 300f,
+                    (float)(Math.Sin(angle) * radius)),
+                    new Vector2(size, size * 0.30f));
+            }
+        }
+
+        private void AddCloudPuff(Mesh quad, Material material,
+            Vector3 localPosition, Vector2 size)
+        {
+            var puff = new GameObject("CloudPuff");
+            puff.transform.SetParent(cloudDeck, false);
+            puff.transform.localPosition = localPosition;
+            puff.transform.localScale = new Vector3(size.x, size.y, 1f);
+            var filter = puff.AddComponent<MeshFilter>();
+            filter.sharedMesh = quad;
+            var renderer = puff.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+
+        private static double Gaussian(System.Random rng)
+        {
+            double u1 = 1.0 - rng.NextDouble();
+            double u2 = rng.NextDouble();
+            return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2);
         }
 
         private Vector3 GetSunDirection()

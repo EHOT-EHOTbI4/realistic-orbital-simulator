@@ -100,11 +100,11 @@ def build_heightmap():
     dist = np.sqrt(xs ** 2 + zs ** 2)
 
     base = (fbm((5, 5), 4, (GRID, GRID), 101) - 0.5) * 46.0
-    hills = (fbm((16, 16), 4, (GRID, GRID), 202) - 0.5) * 34.0
-    ridge = ridged((3, 3), 4, (GRID, GRID), 303)
+    hills = (fbm((16, 16), 4, (GRID, GRID), 202) - 0.5) * 40.0
+    ridge = ridged((3, 3), 5, (GRID, GRID), 303)
     sector = fbm((2, 2), 3, (GRID, GRID), 404)
-    mountain_mask = smoothstep(850.0, 1650.0, dist) * (0.45 + 0.75 * sector)
-    mountains = np.power(np.clip(ridge - 0.18, 0.0, None) / 0.82, 1.35) * 560.0 * mountain_mask
+    mountain_mask = smoothstep(650.0, 1500.0, dist) * (0.5 + 0.85 * sector)
+    mountains = np.power(np.clip(ridge - 0.18, 0.0, None) / 0.82, 1.25) * 780.0 * mountain_mask
     bowl = -14.0 * np.exp(-(((xs - 750.0) ** 2 + (zs - 950.0) ** 2) / (2 * 520.0 ** 2)))
 
     h = base + hills + mountains + bowl
