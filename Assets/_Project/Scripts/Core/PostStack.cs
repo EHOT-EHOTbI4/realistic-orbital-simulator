@@ -14,12 +14,12 @@ namespace OrbitalSimulator.Core
     {
         private const string ShaderResource = "Shaders/PostStack";
 
-        public float exposure = 1.06f;
-        public float bloomIntensity = 0.55f;
-        public float bloomThreshold = 0.8f;
-        public float vignette = 0.34f;
+        public float exposure = 0.97f;
+        public float bloomIntensity = 0.42f;
+        public float bloomThreshold = 1.0f;
+        public float vignette = 0.30f;
         public float contrast = 1.05f;
-        public float saturation = 1.08f;
+        public float saturation = 1.05f;
 
         private Material material;
 

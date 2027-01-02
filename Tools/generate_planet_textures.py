@@ -138,22 +138,35 @@ def earth_gloss(ocean_mask, ice_mask):
     return gloss
 
 
-def cloud_sphere_texture(width=1024, height=512):
-    """Альфа-текстура глобальной облачной оболочки (RGBA, белая)."""
-    swirl = fbm_tiling(width, height, 6, 5, seed=31337, anisotropy=2.0)
-    detail = fbm_tiling(width, height, 26, 4, seed=31338, anisotropy=1.4)
-    field = swirl * 0.72 + detail * 0.28
-    # Полосатость по широтам: субтропические пояса облачности.
+def cloud_sphere_texture(width=2048, height=1024):
+    """Альфа-текстура глобальной облачной оболочки (RGBA, белая).
+
+    Крупные когерентные циклонические массы: низкочастотный fBm с высоким
+    числом октав и мягким порогом — у краёв масс диффузный переход, внутри
+    — лёгкая волокнистость. Мелкий «конфетти»-шум запрещён: с орбиты
+    посыпался пиксельной мозаикой по всей планете.
+    """
+    systems = fbm_tiling(width, height, 4, 6, seed=31337, anisotropy=1.6)
+    filaments = fbm_tiling(width, height, 9, 5, seed=31338, anisotropy=2.2)
+    field = systems * 0.78 + filaments * 0.22
+    # Полосатость по широтам: ITCZ и субтропические пояса.
     lat = np.abs(latitudes(height)[:, None])
-    bands = 0.55 + 0.45 * np.cos(lat * np.pi * 3.0)
-    field = field * (0.75 + 0.35 * bands)
-    alpha = np.clip((field - 0.50) / 0.22, 0.0, 1.0) * 0.85
-    shade = (0.92 + 0.08 * detail)[..., None]
+    bands = 0.72 + 0.28 * np.cos(lat * np.pi * 2.4)
+    field = field * bands
+    mass = smoothstep_np(0.42, 0.60, field)
+    body = smoothstep_np(0.35, 0.70, filaments) * 0.30
+    alpha = np.clip(mass * (0.55 + body) + body * mass * 0.3, 0.0, 1.0) * 0.78
+    shade = (0.94 + 0.06 * filaments)[..., None]
     img = np.ones((height, width, 3), dtype=np.float32) * shade
     rgba = np.concatenate([img, f32(alpha)[..., None]], axis=-1)
     return Image.fromarray(
         np.clip(rgba * 255.0, 0, 255).astype(np.uint8), "RGBA"
     )
+
+
+def smoothstep_np(edge0, edge1, x):
+    t = np.clip((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+    return f32(t * t * (3.0 - 2.0 * t))
 
 
 def moon_texture(width=1024, height=512):

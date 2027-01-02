@@ -111,8 +111,8 @@ namespace OrbitalSimulator.Core
             {
                 case "ascent":
                     rocket.SetKinematics(
-                        new DoubleVector3(0.0, environment.Radius + 900.0, 0.0),
-                        new DoubleVector3(0.0, 220.0, 0.0));
+                        new DoubleVector3(0.0, environment.Radius + 4200.0, 0.0),
+                        new DoubleVector3(0.0, 320.0, 0.0));
                     orbitalGame.SetVesselState(new OrbitalState(rocket.Position, rocket.Velocity));
                     rocket.SetThrottle(0.65);
                     if (!rocket.EngineOn) rocket.ToggleEngine();
@@ -155,7 +155,7 @@ namespace OrbitalSimulator.Core
                     break;
                 case "ascent":
                     center = vessel.position + vessel.up * 4f;
-                    offset = new Vector3(34f, -14f, -50f);
+                    offset = new Vector3(30f, -24f, -48f);
                     break;
                 case "orbit":
                     center = vessel.position + vessel.up * 4f;

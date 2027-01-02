@@ -103,8 +103,8 @@ namespace OrbitalSimulator.Core
                 "Earth", EarthTextureResource, DoubleVector3.Zero,
                 environment.Radius, environment.RotationRate,
                 sphereMesh,
-                new Color(0.32f, 0.52f, 1.0f), atmospherePower: 2.7f,
-                atmosphereIntensity: 1.25f,
+                new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.0f,
+                atmosphereIntensity: 0.95f,
                 atmosphereAltitude: environment.AtmosphereCutoffAltitude,
                 glossResource: EarthGlossTextureResource,
                 withClouds: true));
