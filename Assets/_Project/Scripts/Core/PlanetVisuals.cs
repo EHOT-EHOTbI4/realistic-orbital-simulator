@@ -26,7 +26,6 @@ namespace OrbitalSimulator.Core
     public sealed class PlanetVisuals : MonoBehaviour
     {
         private const string EarthTextureResource = "Textures/planet_earth";
-        private const string CloudTextureResource = "Textures/planet_clouds";
         private const string MoonTextureResource = "Textures/planet_moon";
         private const string MarsTextureResource = "Textures/planet_mars";
         private const string StarTextureResource = "Textures/sky_stars";
@@ -60,7 +59,6 @@ namespace OrbitalSimulator.Core
             public DoubleVector3 CenterPhysics;
             public double RotationRate;
             public Material AtmosphereMaterial;
-            public Transform Clouds;
         }
 
         private readonly System.Collections.Generic.List<BodyVisual> bodies =
@@ -127,8 +125,7 @@ namespace OrbitalSimulator.Core
         private BodyVisual CreateBody(string name, string textureResource,
             DoubleVector3 centerPhysics, double radius, double rotationRate,
             Mesh sphereMesh, Color atmosphereColor, float atmospherePower,
-            float atmosphereIntensity, double atmosphereAltitude,
-            bool withClouds = false)
+            float atmosphereIntensity, double atmosphereAltitude)
         {
             var root = new GameObject(name);
             root.transform.SetParent(transform, false);
@@ -144,46 +141,6 @@ namespace OrbitalSimulator.Core
             surfaceMeshRenderer.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             surfaceMeshRenderer.receiveShadows = false;
-
-            Transform clouds = null;
-            if (withClouds)
-            {
-                Texture2D cloudTexture = Resources.Load<Texture2D>(CloudTextureResource);
-                if (cloudTexture != null)
-                {
-                    var cloudShell = new GameObject("Clouds");
-                    cloudShell.transform.SetParent(root.transform, false);
-                    cloudShell.transform.localScale =
-                        Vector3.one * (float)(radius + CloudSphereAltitude);
-                    var cloudFilter = cloudShell.AddComponent<MeshFilter>();
-                    cloudFilter.sharedMesh = sphereMesh;
-                    var cloudRenderer = cloudShell.AddComponent<MeshRenderer>();
-                    var cloudMaterial = new Material(Shader.Find("Standard"));
-                    cloudMaterial.SetInt("_SrcBlend",
-                        (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                    cloudMaterial.SetInt("_DstBlend",
-                        (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                    cloudMaterial.SetInt("_ZWrite", 0);
-                    cloudMaterial.SetInt("_Cull", 0); // видны и изнутри оболочки
-                    cloudMaterial.EnableKeyword("_ALPHABLEND_ON");
-                    cloudMaterial.mainTexture = cloudTexture;
-                    if (cloudMaterial.HasProperty("_Smoothness"))
-                        cloudMaterial.SetFloat("_Smoothness", 0f);
-                    if (cloudMaterial.HasProperty("_Metallic"))
-                        cloudMaterial.SetFloat("_Metallic", 0f);
-                    cloudMaterial.renderQueue = 2995;
-                    cloudRenderer.material = cloudMaterial;
-                    cloudRenderer.shadowCastingMode =
-                        UnityEngine.Rendering.ShadowCastingMode.Off;
-                    cloudRenderer.receiveShadows = false;
-                    clouds = cloudShell.transform;
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        "PlanetVisuals: текстура облаков не найдена, оболочка пропущена.");
-                }
-            }
 
             Material atmosphereMaterial = null;
             if (atmosphereAltitude > 0.0 && atmosphereIntensity > 0.0f)
@@ -229,7 +186,6 @@ namespace OrbitalSimulator.Core
                 CenterPhysics = centerPhysics,
                 RotationRate = rotationRate,
                 AtmosphereMaterial = atmosphereMaterial,
-                Clouds = clouds,
             };
         }
 
@@ -315,10 +271,6 @@ namespace OrbitalSimulator.Core
                     float degrees = (float)(body.RotationRate * simSeconds *
                         (180.0 / Math.PI));
                     body.Root.Rotate(Vector3.up, degrees, Space.World);
-                    if (body.Clouds != null)
-                        body.Clouds.Rotate(
-                            Vector3.up, degrees * CloudSphereSpinFactor,
-                            Space.World);
                 }
 
                 if (body.AtmosphereMaterial != null)
