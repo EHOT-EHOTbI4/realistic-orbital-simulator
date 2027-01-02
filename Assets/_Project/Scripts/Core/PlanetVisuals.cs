@@ -26,7 +26,6 @@ namespace OrbitalSimulator.Core
     public sealed class PlanetVisuals : MonoBehaviour
     {
         private const string EarthTextureResource = "Textures/planet_earth";
-        private const string EarthGlossTextureResource = "Textures/planet_earth_gloss";
         private const string CloudTextureResource = "Textures/planet_clouds";
         private const string MoonTextureResource = "Textures/planet_moon";
         private const string MarsTextureResource = "Textures/planet_mars";
@@ -106,7 +105,6 @@ namespace OrbitalSimulator.Core
                 new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.0f,
                 atmosphereIntensity: 0.95f,
                 atmosphereAltitude: environment.AtmosphereCutoffAltitude,
-                glossResource: EarthGlossTextureResource,
                 withClouds: true));
 
             bodies.Add(CreateBody(
@@ -131,7 +129,7 @@ namespace OrbitalSimulator.Core
             DoubleVector3 centerPhysics, double radius, double rotationRate,
             Mesh sphereMesh, Color atmosphereColor, float atmospherePower,
             float atmosphereIntensity, double atmosphereAltitude,
-            string glossResource = null, bool withClouds = false)
+            bool withClouds = false)
         {
             var root = new GameObject(name);
             root.transform.SetParent(transform, false);
@@ -143,8 +141,7 @@ namespace OrbitalSimulator.Core
             var surfaceRenderer = surface.AddComponent<MeshFilter>();
             surfaceRenderer.sharedMesh = sphereMesh;
             var surfaceMeshRenderer = surface.AddComponent<MeshRenderer>();
-            surfaceMeshRenderer.material = CreateSurfaceMaterial(
-                textureResource, glossResource);
+            surfaceMeshRenderer.material = CreateSurfaceMaterial(textureResource);
             surfaceMeshRenderer.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             surfaceMeshRenderer.receiveShadows = false;
@@ -237,8 +234,7 @@ namespace OrbitalSimulator.Core
             };
         }
 
-        private static Material CreateSurfaceMaterial(string textureResource,
-            string glossResource = null)
+        private static Material CreateSurfaceMaterial(string textureResource)
         {
             Shader shader = Shader.Find("Standard");
             if (shader == null) shader = Shader.Find("Unlit/Texture");
@@ -261,19 +257,10 @@ namespace OrbitalSimulator.Core
                 material.SetFloat("_Smoothness", 0.0f);
             if (material.HasProperty("_Metallic"))
                 material.SetFloat("_Metallic", 0.0f);
-
-            // Карта гладкости (океан глянцевый, суша матовая): солнечный
-            // блик на воде с орбиты — главный «оживляющий» эффект планеты.
-            if (!string.IsNullOrEmpty(glossResource))
-            {
-                Texture2D gloss = Resources.Load<Texture2D>(glossResource);
-                if (gloss != null && material.HasProperty("_MetallicGlossMap"))
-                {
-                    material.SetTexture("_MetallicGlossMap", gloss);
-                    material.EnableKeyword("_METALLICGLOSSMAP");
-                    material.SetFloat("_Smoothness", 1.0f);
-                }
-            }
+            // ВАЖНО: gloss/металлик-карты на поверхности планеты выключены.
+            // DXT-сжатая smoothness-карта на дистанции 6 млн м даёт блочные
+            // шумные блики — планета покрывается пиксельной «конфетти»-
+            // мозаикой (проверено артефактами Ф14a/Ф14b).
             return material;
         }
 
