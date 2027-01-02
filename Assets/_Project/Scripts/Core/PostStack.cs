@@ -46,6 +46,18 @@ namespace OrbitalSimulator.Core
                 return;
             }
 
+            // Защита от частично скомпилированного шейдера: если хоть
+            // один проход не прошёл компиляцию в среде рендера, кадр
+            // идёт без обработки вместо чёрного экрана.
+            if (material.passCount < 4)
+            {
+                Debug.LogWarning(
+                    $"PostStack: шейдер собрался с {material.passCount} проходами, обработка отключена.");
+                enabled = false;
+                Graphics.Blit(source, destination);
+                return;
+            }
+
             // Блум в половинном разрешении: bright pass -> 3 итерации
             // сепарабельного гауссова блюра с растущим радиусом.
             int w = Mathf.Max(2, source.width / 2);
