@@ -93,7 +93,7 @@ jobs:
           sudo chmod +x "$EXE"
           mkdir -p screenshots
 
-          for shot in pad complex ascent orbit; do
+          for shot in pad complex ascent orbit dawn; do
             echo "Capturing $shot"
             set +e
             # Теплап 60: под llvmpipe кадр тяжёлый (меш террейна 513² +

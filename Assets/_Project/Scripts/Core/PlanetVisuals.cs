@@ -38,6 +38,8 @@ namespace OrbitalSimulator.Core
         // в альбедо облачные полосы (F11).
         private const string AtmosphereShaderResource = "Shaders/Atmosphere";
         private const string SkyShaderResource = "Shaders/Sky";
+        private const string NightShaderResource = "Shaders/PlanetNight";
+        private const string LightsTextureResource = "Textures/planet_lights";
 
         /// <summary>Далёкая плоскость: покрывает самое дальнее тело (Марс).</summary>
         public const double FarClipDistance = 3.5e9;
@@ -59,6 +61,7 @@ namespace OrbitalSimulator.Core
             public DoubleVector3 CenterPhysics;
             public double RotationRate;
             public Material AtmosphereMaterial;
+            public Material SurfaceMaterial;
         }
 
         private readonly System.Collections.Generic.List<BodyVisual> bodies =
@@ -102,7 +105,8 @@ namespace OrbitalSimulator.Core
                 sphereMesh,
                 new Color(0.32f, 0.52f, 1.0f), atmospherePower: 3.0f,
                 atmosphereIntensity: 0.95f,
-                atmosphereAltitude: environment.AtmosphereCutoffAltitude));
+                atmosphereAltitude: environment.AtmosphereCutoffAltitude,
+                withNightLights: true));
 
             bodies.Add(CreateBody(
                 "Moon", MoonTextureResource, MoonCenterPhysics,
@@ -125,7 +129,8 @@ namespace OrbitalSimulator.Core
         private BodyVisual CreateBody(string name, string textureResource,
             DoubleVector3 centerPhysics, double radius, double rotationRate,
             Mesh sphereMesh, Color atmosphereColor, float atmospherePower,
-            float atmosphereIntensity, double atmosphereAltitude)
+            float atmosphereIntensity, double atmosphereAltitude,
+            bool withNightLights = false)
         {
             var root = new GameObject(name);
             root.transform.SetParent(transform, false);
@@ -137,7 +142,30 @@ namespace OrbitalSimulator.Core
             var surfaceRenderer = surface.AddComponent<MeshFilter>();
             surfaceRenderer.sharedMesh = sphereMesh;
             var surfaceMeshRenderer = surface.AddComponent<MeshRenderer>();
-            surfaceMeshRenderer.material = CreateSurfaceMaterial(textureResource);
+
+            Material surfaceMaterial = null;
+            if (withNightLights)
+            {
+                // Ночная сторона с огнями городов — собственный шейдер:
+                // эмиссия Standard светила бы и днём, плюс риск стриппинга
+                // варианта _EMISSION в билде.
+                Shader nightShader = Resources.Load<Shader>(NightShaderResource);
+                Texture2D lights = Resources.Load<Texture2D>(LightsTextureResource);
+                if (nightShader != null && lights != null)
+                {
+                    surfaceMaterial = new Material(nightShader);
+                    surfaceMaterial.mainTexture =
+                        Resources.Load<Texture2D>(textureResource);
+                    if (surfaceMaterial.mainTexture != null)
+                        ((Texture2D)surfaceMaterial.mainTexture).wrapMode =
+                            TextureWrapMode.Repeat;
+                    surfaceMaterial.SetTexture("_LightsTex", lights);
+                    surfaceMaterial.SetFloat("_NightIntensity", 1.35f);
+                }
+            }
+            if (surfaceMaterial == null)
+                surfaceMaterial = CreateSurfaceMaterial(textureResource);
+            surfaceMeshRenderer.material = surfaceMaterial;
             surfaceMeshRenderer.shadowCastingMode =
                 UnityEngine.Rendering.ShadowCastingMode.Off;
             surfaceMeshRenderer.receiveShadows = false;
@@ -186,6 +214,7 @@ namespace OrbitalSimulator.Core
                 CenterPhysics = centerPhysics,
                 RotationRate = rotationRate,
                 AtmosphereMaterial = atmosphereMaterial,
+                SurfaceMaterial = surfaceMaterial,
             };
         }
 
@@ -271,6 +300,15 @@ namespace OrbitalSimulator.Core
                     float degrees = (float)(body.RotationRate * simSeconds *
                         (180.0 / Math.PI));
                     body.Root.Rotate(Vector3.up, degrees, Space.World);
+                }
+
+                if (body.SurfaceMaterial != null &&
+                    body.SurfaceMaterial.HasProperty("_SunDirection"))
+                {
+                    body.SurfaceMaterial.SetVector(
+                        "_SunDirection",
+                        new Vector4(sunDirection.x, sunDirection.y,
+                            sunDirection.z, 0.0f));
                 }
 
                 if (body.AtmosphereMaterial != null)

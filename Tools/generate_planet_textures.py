@@ -138,6 +138,27 @@ def earth_gloss(ocean_mask, ice_mask):
     return gloss
 
 
+def box_blur(field, radius, passes=1):
+    """Сепарабельный box blur с отражающими краями (для карт-масок)."""
+    out = field
+    for _ in range(passes):
+        for axis in (0, 1):
+            pad_width = [(0, 0), (0, 0)]
+            pad_width[axis] = (radius, radius)
+            padded = np.pad(out, pad_width, mode="reflect")
+            csum = np.cumsum(padded, axis=axis)
+            csum = np.pad(csum,
+                          [(1, 0) if i == axis else (0, 0) for i in range(2)],
+                          mode="constant")
+            size = 2 * radius + 1
+            hi = [slice(None), slice(None)]
+            lo = [slice(None), slice(None)]
+            hi[axis] = slice(size, None)
+            lo[axis] = slice(0, -size)
+            out = (csum[tuple(hi)] - csum[tuple(lo)]) / np.float32(size)
+    return f32(out)
+
+
 def cloud_sphere_texture(width=2048, height=1024):
     """Альфа-текстура глобальной облачной оболочки (RGBA, белая).
 
@@ -274,6 +295,63 @@ def starfield_texture(width=2048, height=1024):
     return to_image(img)
 
 
+def city_lights(ocean_mask, width=1024, height=512):
+    """Карта ночных огней городов (RGB, чёрный фон, тёплые кластеры).
+
+    Города привязаны к береговым линиям (суша рядом с океаном), редкие
+    внутренние — по пятнам шума. Мягкое гало + яркое ядро, без
+    однопиксельного «снега».
+    """
+    small = Image.fromarray(
+        np.clip(ocean_mask * 255.0, 0, 255).astype(np.uint8), "L"
+    ).resize((width, height), Image.BILINEAR)
+    ocean = np.asarray(small, dtype=np.float32) / 255.0
+
+    # Прибрежная полоса: океан, размытый на 6-12 текселей, рядом с сушей.
+    ocean_dil = box_blur(ocean, 6, passes=2)
+    coast = np.clip(ocean_dil * (1.0 - ocean), 0.0, 1.0)
+    inland_bias = fbm_tiling(width, height, 8, 4, seed=9091)
+    weight = coast * 0.85 + smoothstep_np(0.62, 0.8, inland_bias) * 0.15
+    flat = weight.ravel()
+    # Запрет городов у полюсов (лёд).
+    lat_rows = np.abs(latitudes(height))[:, None] * np.ones((1, width))
+    flat_weight = (weight * (1.0 - np.clip((lat_rows - 62.0) / 8.0, 0.0, 1.0))).ravel()
+    del flat
+
+    rng = np.random.default_rng(4321)
+    img = np.zeros((height, width, 3), dtype=np.float32)
+    for _ in range(170):
+        # Выбор точки пропорционально весу (2 попытки).
+        idx = None
+        for _try in range(4):
+            pick = rng.integers(0, flat_weight.size)
+            if flat_weight[pick] > 0.25:
+                idx = pick
+                break
+        if idx is None:
+            continue
+        cy, cx = divmod(int(idx), width)
+        size = int(rng.integers(6, 26))
+        intensity = 0.5 + 0.5 * rng.random()
+        warm = 0.75 + 0.25 * rng.random()
+        for _b in range(int(size * 0.6)):
+            bx = (cx + int(rng.normal(0, size * 0.4))) % width
+            by = int(np.clip(cy + rng.normal(0, size * 0.35), 0, height - 1))
+            blob = size * (0.25 + 0.5 * rng.random())
+            b = intensity * (0.4 + 0.6 * rng.random())
+            color = np.array([1.0, 0.78 * warm + 0.1, 0.45 * warm], dtype=np.float32)
+            r = int(blob) + 2
+            for yy in range(max(0, by - r), min(height, by + r + 1)):
+                for xx in range(bx - r, bx + r + 1):
+                    d2 = ((xx + 0.5 - bx) ** 2 + (yy + 0.5 - by) ** 2) / (blob * blob + 1e-6)
+                    if d2 > 3.0:
+                        continue
+                    img[yy, xx % width] += color * b * np.exp(-d2 * 2.0)
+    img = np.clip(img, 0.0, 1.0)
+    return Image.fromarray(
+        np.clip(img * 255.0, 0, 255).astype(np.uint8), "RGB")
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     earth, ocean_mask, ice_mask = earth_texture()
@@ -298,6 +376,10 @@ def main():
     clouds_path = OUT_DIR / "planet_clouds.png"
     cloud_sphere_texture().save(clouds_path, optimize=True)
     print(f"{clouds_path}: 1024x512")
+
+    lights_path = OUT_DIR / "planet_lights.png"
+    city_lights(ocean_mask).save(lights_path, optimize=True)
+    print(f"{lights_path}: 1024x512")
 
 
 if __name__ == "__main__":
