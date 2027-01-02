@@ -233,6 +233,22 @@ namespace OrbitalSimulator.Core
             AddBeam(tower.transform, new Vector3(-1.6f, armY - 2f, 0f),
                 new Vector3(-6.2f, armY - 0.3f, 0f), 0.12f, darkMetalMat);
 
+            // Сервисные рукава (Ф15): заправочный к нижнему баку и
+            // электрический к средней секции, с диагональными
+            // поддерживающими фермами к ногам башни.
+            AddBox(tower.transform, "FuelArm", new Vector3(3.2f, 0.42f, 0.9f),
+                greyPaintMat, new Vector3(-3.2f, 10.2f, 0.6f), Quaternion.identity, 0.06f);
+            AddBeam(tower.transform, new Vector3(-1.6f, 8.6f, 0.6f),
+                new Vector3(-4.4f, 10.0f, 0.6f), 0.1f, darkMetalMat);
+            AddBox(tower.transform, "FuelArmTip", new Vector3(0.7f, 0.8f, 1.1f),
+                orangeMat, new Vector3(-5.1f, 10.2f, 0.6f), Quaternion.identity, 0.05f);
+            AddBox(tower.transform, "PowerArm", new Vector3(2.6f, 0.34f, 0.8f),
+                greyPaintMat, new Vector3(-2.9f, 24.2f, -0.7f), Quaternion.identity, 0.06f);
+            AddBeam(tower.transform, new Vector3(-1.6f, 22.8f, -0.7f),
+                new Vector3(-3.9f, 24.0f, -0.7f), 0.09f, darkMetalMat);
+            AddBox(tower.transform, "PowerArmTip", new Vector3(0.55f, 0.7f, 1.0f),
+                darkMetalMat, new Vector3(-4.5f, 24.2f, -0.7f), Quaternion.identity, 0.05f);
+
             // Кабели-умбилики от башни к земле у основания ракеты.
             var umbilical = MeshBuilders.Tube("Umbilical",
                 new List<Vector3>

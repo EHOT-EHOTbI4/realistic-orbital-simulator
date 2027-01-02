@@ -961,6 +961,25 @@ namespace OrbitalSimulator.Core
         {
             bool solid = part.Type == RocketPartType.SolidBoosters;
             float nozzleRadius = radius * 0.88f;
+            // Колокол Лаваля у жидкостного двигателя: горло под деталью,
+            // расширяется к срезу. Факел стартует от среза колокола.
+            float bellLength = solid ? 0f : radius * 1.15f;
+            if (bellLength > 0f)
+            {
+                var bellProfile = new List<Vector2>
+                {
+                    new Vector2(radius * 0.55f, 0f),
+                    new Vector2(radius * 0.62f, -bellLength * 0.35f),
+                    new Vector2(radius * 0.92f, -bellLength * 0.75f),
+                    new Vector2(radius * 1.22f, -bellLength),
+                };
+                Mesh bellMesh = MeshBuilders.Lathe(
+                    "EngineBell_" + part.Name, bellProfile, 20, 1f);
+                AddChildMesh(root, "EngineBell", bellMesh,
+                    MaterialLibrary.Get(MaterialKind.HeatMetal),
+                    new Vector3(0f, -half + 0.02f, 0f), Quaternion.identity);
+            }
+
             // Длина факела от радиуса сопла (была от высоты детали
             // двигателя — сопла получались крошечными): ~9 радиусов дают
             // читаемый столб пламени при диаметре сопла ~2 м.
@@ -968,7 +987,8 @@ namespace OrbitalSimulator.Core
 
             var flameRoot = new GameObject("EngineFlame");
             flameRoot.transform.SetParent(root, false);
-            flameRoot.transform.localPosition = new Vector3(0f, -half + 0.02f, 0f);
+            flameRoot.transform.localPosition = new Vector3(
+                0f, -half - bellLength + 0.04f, 0f);
             flameRoot.transform.localRotation = Quaternion.identity;
             flameRoot.transform.localScale = Vector3.one;
 

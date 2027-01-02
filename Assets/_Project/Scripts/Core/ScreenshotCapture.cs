@@ -125,6 +125,14 @@ namespace OrbitalSimulator.Core
                     rocket.Shutdown();
                     rocket.SetThrottle(0.0);
                     break;
+                case "dawn":
+                    // Рассветный кадр: солнце у горизонта, тёплый свет.
+                    // Светлое «на солнце» направление — низко над севером
+                    // физического кадра, чтобы терминатор коснулся старта.
+                    SunToElevation(6.5f);
+                    rocket.Shutdown();
+                    rocket.SetThrottle(0.0);
+                    break;
                 case "complex":
                 case "pad":
                 default:
@@ -133,6 +141,34 @@ namespace OrbitalSimulator.Core
                     break;
             }
             return true;
+        }
+
+        // Наклон directional-света (солнца сцены) до заданной высоты над
+        // горизонтом. Азимут фиксирован, чтобы закатная сторона и огни
+        // городов попали в кадр dawn.
+        private static void SunToElevation(float degreesAboveHorizon)
+        {
+            Light sun = null;
+            foreach (Light candidate in UnityEngine.Object.FindObjectsOfType<Light>())
+            {
+                if (candidate.type == LightType.Directional)
+                {
+                    sun = candidate;
+                    break;
+                }
+            }
+            if (sun == null) return;
+
+            float elevation = degreesAboveHorizon * Mathf.Deg2Rad;
+            // Куда светит луч (forward) — от солнца к сцене: вниз под углом.
+            Vector3 forward = new Vector3(
+                Mathf.Cos(elevation) * 0.55f,
+                -Mathf.Sin(elevation),
+                Mathf.Cos(elevation) * 0.84f).normalized;
+            sun.transform.rotation = Quaternion.LookRotation(
+                forward, Vector3.up);
+            sun.color = new Color(1f, 0.72f, 0.5f);
+            sun.intensity = 1.15f;
         }
 
         private void PositionCamera()
@@ -160,6 +196,12 @@ namespace OrbitalSimulator.Core
                 case "orbit":
                     center = vessel.position + vessel.up * 4f;
                     offset = new Vector3(28f, 10f, -38f);
+                    break;
+                case "dawn":
+                    // Рассветный силуэт: камера низко, ракета и башня
+                    // против зарева; дальность чуть больше pad.
+                    center = vessel.position + vessel.up * 4f;
+                    offset = new Vector3(38f, 2f, 26f);
                     break;
                 case "pad":
                 default:
